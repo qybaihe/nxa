@@ -522,8 +522,30 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
 
 fn reassemble(segs: &BTreeMap<u32, Vec<u8>>) -> Vec<u8> {
     let mut out = Vec::new();
-    for data in segs.values() {
-        out.extend_from_slice(data);
+    let mut next_seq: Option<u32> = None;
+    for (&seq, data) in segs {
+        if data.is_empty() {
+            continue;
+        }
+        match next_seq {
+            None => {
+                out.extend_from_slice(data);
+                next_seq = Some(seq.wrapping_add(data.len() as u32));
+            }
+            Some(expected) => {
+                let diff = seq.wrapping_sub(expected) as i32;
+                if diff >= 0 {
+                    out.extend_from_slice(data);
+                    next_seq = Some(seq.wrapping_add(data.len() as u32));
+                } else {
+                    let overlap = (-diff) as usize;
+                    if overlap < data.len() {
+                        out.extend_from_slice(&data[overlap..]);
+                        next_seq = Some(seq.wrapping_add(data.len() as u32));
+                    }
+                }
+            }
+        }
     }
     out
 }

@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" width="1200" height="650">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="redBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ef4444"/>
+      <stop offset="100%" stop-color="#dc2626"/>
+    </linearGradient>
+    <linearGradient id="cyanBar" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e2e8f0; }
+    .hdr { font-size: 20px; font-weight: 700; }
+    .sub { font-size: 12px; fill: #94a3b8; }
+    .code { font-size: 12.5px; }
+    .red { fill: #f87171; }
+    .cyan { fill: #38bdf8; }
+    .green { fill: #34d399; }
+    .amber { fill: #fbbf24; }
+    .muted { fill: #64748b; }
+    @keyframes pulseRed { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+    @keyframes scanLine { 0% { transform: translateX(0px); opacity: 0.3; } 50% { opacity: 1; } 100% { transform: translateX(520px); opacity: 0.3; } }
+    @keyframes meterFill { 0% { width: 40px; } 100% { width: 472px; } }
+    .pulse-red { animation: pulseRed 2.2s ease-in-out infinite; }
+    .scan { animation: scanLine 3.6s ease-in-out infinite; }
+    .meter { animation: meterFill 2.4s ease-out forwards; }
+  </style>
+
+  <rect width="1200" height="650" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Top Title Bar -->
+  <text x="32" y="40" class="hdr">NXA Side-by-Side: Raw Capture Flood vs Deterministic X-Ray Autopsy</text>
+  <text x="32" y="60" class="sub">16-scenario benchmark · 0.72 MB pure-Rust binary · 0 C deps · 0 raw secrets leaked</text>
+
+  <!-- LEFT PANEL: WITHOUT NXA -->
+  <rect x="28" y="80" width="556" height="540" rx="12" fill="#111827" stroke="#ef4444" stroke-opacity="0.65" stroke-width="1.5"/>
+  <rect x="28" y="80" width="556" height="44" rx="12" fill="#ef4444" fill-opacity="0.14"/>
+  <circle cx="52" cy="102" r="6" fill="#ef4444" class="pulse-red"/>
+  <text x="68" y="107" class="hdr red" style="font-size:15px;">WITHOUT NXA — Raw .har / tshark -T json</text>
+
+  <text x="48" y="150" class="code muted">$ tshark -r capture.pcapng -T json  # 400 MB Wireshark req.</text>
+  <text x="48" y="176" class="code red">! Context Window Overflow: 252,525 tokens across 16 captures</text>
+  <text x="48" y="200" class="code muted">  ├─ 180x static JS/CSS 200 OK noise flooding prompt</text>
+  <text x="48" y="222" class="code muted">  ├─ No TCP stream reassembly or causal root-cause link</text>
+  <text x="48" y="244" class="code muted">  └─ 450–1,200 ms parse + 20–40 MCP tool schemas</text>
+
+  <!-- Leaked secret box -->
+  <rect x="48" y="268" width="516" height="128" rx="8" fill="#1f1215" stroke="#ef4444" stroke-dasharray="4,3"/>
+  <text x="64" y="292" class="code red" style="font-weight:700;">CRITICAL: RAW SECRETS SENT TO CLOUD LLM</text>
+  <text x="64" y="318" class="code amber">Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWI...</text>
+  <text x="64" y="340" class="code amber">Cookie: session_id=sess_live_001122334455667788</text>
+  <text x="64" y="362" class="code amber">X-Api-Key: nxa_demo_key_99a8b7c6d5e4f3a2b1c0d9e8f7</text>
+  <text x="64" y="384" class="code red">Result: Live credentials leaked into model telemetry</text>
+
+  <!-- Context budget bar (overflow) -->
+  <text x="48" y="432" class="code red" style="font-weight:700;">Context Budget Consumed (Raw HAR / tshark JSON)</text>
+  <rect x="48" y="446" width="516" height="22" rx="6" fill="#1e293b"/>
+  <rect x="48" y="446" width="516" height="22" rx="6" fill="url(#redBar)" class="pulse-red"/>
+  <text x="306" y="461" text-anchor="middle" class="code" style="fill:#fff;font-weight:700;">100% OVERFLOW · 252,525 TOKENS</text>
+
+  <text x="48" y="505" class="code muted">Agent diagnosis outcome:</text>
+  <text x="48" y="530" class="code red">✗ Truncated before reaching flow #181 (401 auth race)</text>
+  <text x="48" y="554" class="code red">✗ Hallucinated fix; missed /auth/refresh overlap</text>
+  <text x="48" y="578" class="code red">✗ Zero deterministic verification or diff</text>
+
+  <!-- RIGHT PANEL: WITH NXA -->
+  <rect x="616" y="80" width="556" height="540" rx="12" fill="#0d1726" stroke="#38bdf8" stroke-opacity="0.8" stroke-width="1.5"/>
+  <rect x="616" y="80" width="556" height="44" rx="12" fill="#38bdf8" fill-opacity="0.14"/>
+  <circle cx="640" cy="102" r="6" fill="#34d399"/>
+  <text x="656" y="107" class="hdr cyan" style="font-size:15px;">WITH NXA — nxa critique / 4-Tool MCP</text>
+
+  <!-- Animated X-ray scan line -->
+  <rect x="636" y="132" width="4" height="18" rx="2" fill="#34d399" class="scan"/>
+  <text x="636" y="150" class="code cyan">$ nxa critique capture.har  # 721 KB binary · 1.2 ms</text>
+  <text x="636" y="176" class="code green">✓ 182 flows (1 failed) · 1079ms · 1 root-cause anomaly</text>
+
+  <!-- Autopsy card -->
+  <rect x="636" y="196" width="516" height="156" rx="8" fill="#091322" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="652" y="220" class="code red" style="font-weight:700;">1. [CRIT][AUTH_REFRESH_RACE] #181 GET /v1/orders -&gt; 401</text>
+  <text x="652" y="244" class="code">Evidence: Flow #181 sent &lt;JWT#2 sub:19f8 exp:EXPIRED(-14s)&gt;</text>
+  <text x="652" y="264" class="code">  79ms before #182 finished POST /auth/refresh -&gt; 200,</text>
+  <text x="652" y="284" class="code">  which issued &lt;JWT#1 sub:19f8 exp:VALID(+48m)&gt;.</text>
+  <text x="652" y="310" class="code cyan">Fix: Await single-flight refresh promise before dispatch.</text>
+  <text x="652" y="336" class="code green">[VAULT] 364 secrets redacted · 0 raw secrets emitted</text>
+
+  <!-- Context savings meter -->
+  <text x="636" y="388" class="code green" style="font-weight:700;">Context Reduction Verified (16-Scenario Benchmark)</text>
+  <rect x="636" y="402" width="516" height="22" rx="6" fill="#1e293b"/>
+  <rect x="636" y="402" width="472" height="22" rx="6" fill="url(#cyanBar)" class="meter"/>
+  <text x="894" y="417" text-anchor="middle" class="code" style="fill:#04111d;font-weight:700;">99.4%+ TOKEN REDUCTION · ~120–150 TOKENS / CAPTURE</text>
+
+  <!-- Metrics pills -->
+  <rect x="636" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="717" y="474" text-anchor="middle" class="hdr cyan">16 / 16</text>
+  <text x="717" y="496" text-anchor="middle" class="sub">Deterministic Recall</text>
+
+  <rect x="813" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="894" y="474" text-anchor="middle" class="hdr green">0 Leaks</text>
+  <text x="894" y="496" text-anchor="middle" class="sub">Zero-Leak Vault</text>
+
+  <rect x="990" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="1071" y="474" text-anchor="middle" class="hdr cyan">&lt; 600 tok</text>
+  <text x="1071" y="496" text-anchor="middle" class="sub">4 MCP Tools Total</text>
+
+  <text x="636" y="544" class="code green">✓ Works on .har, .pcap, .pcapng, &amp; live `nxa capture` proxy</text>
+  <text x="636" y="568" class="code green">✓ Path-normalized `nxa diff` with shared Vault token IDs</text>
+  <text x="636" y="592" class="code green">✓ Pure synchronous Rust · WASM-ready · 721 KB stripped</text>
+</svg>

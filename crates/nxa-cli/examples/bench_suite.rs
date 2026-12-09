@@ -433,8 +433,92 @@ fn build_scenarios() -> Vec<Scenario> {
         format: "PCAP",
         expected: AnomalyKind::TransportTlsDnsFault,
         bytes: synth_pcap_tcp_rst(&valid_jwt),
-        planted_secrets: vec![valid_jwt],
+        planted_secrets: vec![valid_jwt.clone()],
     });
+
+    // 13. WEBSOCKET 1008 POLICY CLOSE (PCAP)
+    scenarios.push(Scenario {
+        name: "13_ws_policy_close_pcap",
+        format: "PCAP",
+        expected: AnomalyKind::SilentHttp200Fault,
+        bytes: synth_pcap_ws_close(),
+        planted_secrets: vec![],
+    });
+
+    // 14. TLS UNKNOWN_CA ALERT (PCAPNG)
+    scenarios.push(Scenario {
+        name: "14_tls_unknown_ca_pcapng",
+        format: "PCAPNG",
+        expected: AnomalyKind::TransportTlsDnsFault,
+        bytes: synth_pcapng_tls_unknown_ca(),
+        planted_secrets: vec![],
+    });
+
+    // 15. GRPC UNAVAILABLE (14) OVER HTTP 200 (HAR)
+    {
+        let mut entries = noisy_har_entries(150, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1050),
+            "time": 48.0,
+            "request": {
+                "method": "POST",
+                "url": "https://grpc.example.test/billing.BillingService/Charge",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 96
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [
+                    {"name": "Content-Type", "value": "application/grpc"},
+                    {"name": "grpc-status", "value": "14"},
+                    {"name": "grpc-message", "value": "UNAVAILABLE"}
+                ],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "timings": {"wait": 48}
+        }));
+        scenarios.push(Scenario {
+            name: "15_grpc_unavailable_har",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 16. SILENT HTTP 200 SUCCESS:FALSE (HAR)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1150),
+            "time": 62.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/v1/webhooks/dispatch",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 128
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 68, "text": r#"{"success":false,"code":"RATE_LIMIT","message":"quota exceeded"}"#},
+                "bodySize": 68
+            },
+            "timings": {"wait": 62}
+        }));
+        scenarios.push(Scenario {
+            name: "16_silent_success_false",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt, api_key.into()],
+        });
+    }
 
     scenarios
 }
@@ -647,6 +731,84 @@ fn synth_pcap_tcp_rst(jwt: &str) -> Vec<u8> {
     out
 }
 
+fn synth_pcap_ws_close() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapWriter::with_header(
+        &mut out,
+        PcapHeader {
+            datalink: DataLink::ETHERNET,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let req = b"GET /ws/events HTTP/1.1\r\nHost: rt.example.test\r\nUpgrade: websocket\r\n\r\n";
+    let mut res = b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n".to_vec();
+    res.extend_from_slice(&[0x88, 0x02, 0x03, 0xf0]); // close code 1008
+
+    let mut p1 = Vec::new();
+    PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+        .ipv4([10, 0, 0, 2], [203, 0, 113, 15], 64)
+        .tcp(54000, 80, 1, 65535)
+        .write(&mut p1, req)
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(10),
+            p1.len() as u32,
+            &p1,
+        ))
+        .unwrap();
+
+    let mut p2 = Vec::new();
+    PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+        .ipv4([203, 0, 113, 15], [10, 0, 0, 2], 64)
+        .tcp(80, 54000, 1, 65535)
+        .write(&mut p2, &res)
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(45),
+            p2.len() as u32,
+            &p2,
+        ))
+        .unwrap();
+
+    let _ = writer;
+    out
+}
+
+fn synth_pcapng_tls_unknown_ca() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapNgWriter::new(&mut out).unwrap();
+    writer
+        .write_pcapng_block(InterfaceDescriptionBlock {
+            linktype: DataLink::ETHERNET,
+            snaplen: 65535,
+            options: vec![],
+        })
+        .unwrap();
+
+    let tls_alert = vec![21, 0x03, 0x03, 0x00, 0x02, 2, 48]; // fatal:unknown_ca
+    let mut p = Vec::new();
+    PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+        .ipv4([203, 0, 113, 20], [10, 0, 0, 2], 64)
+        .tcp(443, 52100, 1, 65535)
+        .write(&mut p, &tls_alert)
+        .unwrap();
+    writer
+        .write_pcapng_block(EnhancedPacketBlock {
+            interface_id: 0,
+            timestamp: Duration::from_millis(25),
+            original_len: p.len() as u32,
+            data: Cow::Owned(p),
+            options: vec![],
+        })
+        .unwrap();
+    let _ = writer;
+    out
+}
+
 fn main() {
     let scenarios = build_scenarios();
     let mut passed = 0usize;
@@ -670,8 +832,10 @@ fn main() {
         // Generate hero SVG from scenario 1
         if idx == 0 {
             let _ = fs::create_dir_all("assets");
+            let _ = fs::create_dir_all("docs/assets");
             let svg = render_waterfall_svg(&cap, &report.anomalies, None);
-            let _ = fs::write("assets/hero-waterfall.svg", svg);
+            let _ = fs::write("assets/hero-waterfall.svg", &svg);
+            let _ = fs::write("docs/assets/hero-waterfall.svg", &svg);
         }
 
         let matched = report.anomalies.iter().any(|a| a.kind == sc.expected);

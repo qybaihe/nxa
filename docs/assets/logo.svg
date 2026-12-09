@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="50%" r="52%">
+      <stop offset="0%" stop-color="#0a2540"/>
+      <stop offset="65%" stop-color="#040d1a"/>
+      <stop offset="100%" stop-color="#000000"/>
+    </radialGradient>
+    <linearGradient id="hexOuter" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="45%" stop-color="#0284c7"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="hexInner" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0b1e38"/>
+      <stop offset="100%" stop-color="#040c1a"/>
+    </linearGradient>
+    <linearGradient id="xMetal" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="35%" stop-color="#bae6fd"/>
+      <stop offset="70%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#0284c7"/>
+    </linearGradient>
+    <linearGradient id="xrayBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#22d3ee" stop-opacity="0.1"/>
+      <stop offset="25%" stop-color="#22d3ee"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="75%" stop-color="#22d3ee"/>
+      <stop offset="100%" stop-color="#22d3ee" stop-opacity="0.1"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="8" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" fill="#000000"/>
+  <circle cx="256" cy="256" r="235" fill="url(#bgGlow)"/>
+
+  <!-- Outer beveled metallic hexagonal prism -->
+  <polygon points="256,36 446,146 446,366 256,476 66,366 66,146" fill="none" stroke="url(#hexOuter)" stroke-width="18" stroke-linejoin="round" filter="url(#softGlow)"/>
+  <polygon points="256,56 428,156 428,356 256,456 84,356 84,156" fill="url(#hexInner)" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="3" stroke-linejoin="round"/>
+
+  <!-- Subtle symmetrical circuit board traces inside hexagon -->
+  <g stroke="#0ea5e9" stroke-width="3" stroke-linecap="round" fill="none" opacity="0.55">
+    <path d="M256,64 L256,120"/>
+    <circle cx="256" cy="126" r="5" fill="#38bdf8"/>
+    <path d="M256,448 L256,392"/>
+    <circle cx="256" cy="386" r="5" fill="#38bdf8"/>
+    <path d="M104,175 L145,175 L165,195"/>
+    <circle cx="169" cy="199" r="4" fill="#38bdf8"/>
+    <path d="M408,175 L367,175 L347,195"/>
+    <circle cx="343" cy="199" r="4" fill="#38bdf8"/>
+    <path d="M104,337 L145,337 L165,317"/>
+    <circle cx="169" cy="313" r="4" fill="#38bdf8"/>
+    <path d="M408,337 L367,337 L347,317"/>
+    <circle cx="343" cy="313" r="4" fill="#38bdf8"/>
+  </g>
+
+  <!-- Bold 3D beveled geometric X core -->
+  <g filter="url(#softGlow)">
+    <polygon points="154,136 210,136 256,214 302,136 358,136 284,256 362,376 306,376 256,296 206,376 150,376 228,256" fill="url(#xMetal)" stroke="#e0f2fe" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Inner metallic facet highlights -->
+    <polygon points="164,142 204,142 256,228 242,256" fill="#ffffff" opacity="0.35"/>
+    <polygon points="348,142 308,142 256,228 270,256" fill="#0284c7" opacity="0.35"/>
+  </g>
+
+  <!-- Glowing cyan-emerald X-ray packet waveform piercing the X core -->
+  <path d="M72,256 L176,256 L198,216 L224,298 L256,192 L288,312 L314,234 L336,256 L440,256"
+        fill="none" stroke="url(#xrayBeam)" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  <path d="M72,256 L176,256 L198,216 L224,298 L256,192 L288,312 L314,234 L336,256 L440,256"
+        fill="none" stroke="#ecfeff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

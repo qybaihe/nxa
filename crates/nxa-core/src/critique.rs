@@ -300,6 +300,23 @@ fn detect_cors_preflight_failure(flows: &[Flow], out: &mut Vec<Anomaly>) {
 // 4. SILENT_HTTP200_FAULT
 fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
     for f in flows {
+        if let Some(code) = f.ws_close_code {
+            if code >= 1002 {
+                out.push(Anomaly {
+                    kind: AnomalyKind::SilentHttp200Fault,
+                    severity: Severity::High,
+                    primary_flow_id: Some(f.id),
+                    related_flow_ids: Vec::new(),
+                    title: format!("WebSocket abnormal close ({code}) on {} {}", f.method, f.path),
+                    evidence: format!(
+                        "Flow #{} upgraded via HTTP 101 but closed with WebSocket status code {code}.",
+                        f.id
+                    ),
+                    fix_hint: "Inspect server WebSocket close reason (1006=abnormal, 1008=policy violation, 1011=server error) and auth/heartbeat handling.".to_string(),
+                });
+                continue;
+            }
+        }
         if let Some(ref gs) = f.grpc_status {
             if gs != "0" {
                 let msg = f
