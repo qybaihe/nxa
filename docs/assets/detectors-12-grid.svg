@@ -1,0 +1,135 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+  </defs>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e2e8f0; }
+    .title { font-size: 21px; font-weight: 700; }
+    .sub { font-size: 12.5px; fill: #94a3b8; }
+    .pillar { font-size: 13px; font-weight: 700; }
+    .det { font-size: 11.5px; font-weight: 700; fill: #f8fafc; }
+    .desc { font-size: 10.8px; fill: #94a3b8; }
+    .tag { font-size: 10px; font-weight: 700; }
+  </style>
+
+  <rect width="1200" height="660" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="32" y="42" class="title">12 Deterministic Root-Cause Detectors — &lt; 1 ms Causal Engine</text>
+  <text x="32" y="64" class="sub">Zero LLM hallucination · 4 diagnostic pillars · 20/20 deterministic recall across HAR, HAR.GZ, PCAP, PCAPNG &amp; JSONL</text>
+
+  <!-- PILLAR 1: Auth & Session (Violet) -->
+  <rect x="28" y="88" width="272" height="32" rx="8" fill="#8b5cf6" fill-opacity="0.16" stroke="#a78bfa" stroke-opacity="0.5"/>
+  <text x="164" y="109" text-anchor="middle" class="pillar" style="fill:#c4b5fd;">AUTH &amp; SESSION</text>
+
+  <rect x="28" y="132" width="272" height="156" rx="10" fill="#101528" stroke="#a78bfa" stroke-opacity="0.35"/>
+  <text x="42" y="156" class="tag" style="fill:#c4b5fd;">#01 · AUTH</text>
+  <text x="42" y="178" class="det">AUTH_REFRESH_RACE</text>
+  <text x="42" y="202" class="desc">Stale/expired JWT sent</text>
+  <text x="42" y="220" class="desc">milliseconds before</text>
+  <text x="42" y="238" class="desc">concurrent /refresh 200</text>
+  <text x="42" y="268" class="tag" style="fill:#34d399;">Catches: 401 token race</text>
+
+  <rect x="28" y="304" width="272" height="156" rx="10" fill="#101528" stroke="#a78bfa" stroke-opacity="0.35"/>
+  <text x="42" y="328" class="tag" style="fill:#c4b5fd;">#02 · AUTH</text>
+  <text x="42" y="350" class="det">REDIRECT_AUTH_STRIP</text>
+  <text x="42" y="374" class="desc">Cross-origin 301/302/307</text>
+  <text x="42" y="392" class="desc">silently drops Bearer</text>
+  <text x="42" y="410" class="desc">Authorization header</text>
+  <text x="42" y="440" class="tag" style="fill:#34d399;">Catches: 302 -&gt; 401 drop</text>
+
+  <rect x="28" y="476" width="272" height="156" rx="10" fill="#101528" stroke="#a78bfa" stroke-opacity="0.35"/>
+  <text x="42" y="500" class="tag" style="fill:#c4b5fd;">#03 · SESSION</text>
+  <text x="42" y="522" class="det">COOKIE_POLICY_REJECTION</text>
+  <text x="42" y="546" class="desc">Secure over http://,</text>
+  <text x="42" y="564" class="desc">SameSite=None w/o Secure,</text>
+  <text x="42" y="582" class="desc">Max-Age=0, Domain mismatch</text>
+  <text x="42" y="612" class="tag" style="fill:#34d399;">Catches: Silent cookie drop</text>
+
+  <!-- PILLAR 2: AI/SSE & API Semantics (Cyan) -->
+  <rect x="318" y="88" width="272" height="32" rx="8" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="454" y="109" text-anchor="middle" class="pillar" style="fill:#7dd3fc;">AI/SSE &amp; API SEMANTICS</text>
+
+  <rect x="318" y="132" width="272" height="156" rx="10" fill="#0d1828" stroke="#38bdf8" stroke-opacity="0.35"/>
+  <text x="332" y="156" class="tag" style="fill:#7dd3fc;">#04 · AI / LLM</text>
+  <text x="332" y="178" class="det">SSE_STREAM_MID_FLIGHT</text>
+  <text x="332" y="202" class="desc">HTTP 200 text/event-stream</text>
+  <text x="332" y="220" class="desc">mid-flight LLM/MCP error</text>
+  <text x="332" y="238" class="desc">or unclosed JSON frame</text>
+  <text x="332" y="268" class="tag" style="fill:#34d399;">Catches: 200 SSE crash</text>
+
+  <rect x="318" y="304" width="272" height="156" rx="10" fill="#0d1828" stroke="#38bdf8" stroke-opacity="0.35"/>
+  <text x="332" y="328" class="tag" style="fill:#7dd3fc;">#05 · API</text>
+  <text x="332" y="350" class="det">SILENT_HTTP200_FAULT</text>
+  <text x="332" y="374" class="desc">GraphQL errors[], gRPC</text>
+  <text x="332" y="392" class="desc">non-zero status, WS 1008,</text>
+  <text x="332" y="410" class="desc">JSON {"success":false}</text>
+  <text x="332" y="440" class="tag" style="fill:#34d399;">Catches: Masked 200 OK fail</text>
+
+  <rect x="318" y="476" width="272" height="156" rx="10" fill="#0d1828" stroke="#38bdf8" stroke-opacity="0.35"/>
+  <text x="332" y="500" class="tag" style="fill:#7dd3fc;">#06 · BROWSER</text>
+  <text x="332" y="522" class="det">CORS_PREFLIGHT_FAILURE</text>
+  <text x="332" y="546" class="desc">Missing or mismatched</text>
+  <text x="332" y="564" class="desc">ACAO / ACAH headers on</text>
+  <text x="332" y="582" class="desc">OPTIONS preflight check</text>
+  <text x="332" y="612" class="tag" style="fill:#34d399;">Catches: Blocked CORS call</text>
+
+  <!-- PILLAR 3: Latency & Retry Storms (Amber) -->
+  <rect x="608" y="88" width="272" height="32" rx="8" fill="#f59e0b" fill-opacity="0.16" stroke="#fbbf24" stroke-opacity="0.5"/>
+  <text x="744" y="109" text-anchor="middle" class="pillar" style="fill:#fcd34d;">LATENCY &amp; RETRY STORMS</text>
+
+  <rect x="608" y="132" width="272" height="156" rx="10" fill="#18161a" stroke="#fbbf24" stroke-opacity="0.35"/>
+  <text x="622" y="156" class="tag" style="fill:#fcd34d;">#07 · RESILIENCE</text>
+  <text x="622" y="178" class="det">RATE_LIMIT_RETRY_STORM</text>
+  <text x="622" y="202" class="desc">429/503 retries violating</text>
+  <text x="622" y="220" class="desc">Retry-After or hammering</text>
+  <text x="622" y="238" class="desc">endpoint &lt; 100ms apart</text>
+  <text x="622" y="268" class="tag" style="fill:#34d399;">Catches: Tight retry loop</text>
+
+  <rect x="608" y="304" width="272" height="156" rx="10" fill="#18161a" stroke="#fbbf24" stroke-opacity="0.35"/>
+  <text x="622" y="328" class="tag" style="fill:#fcd34d;">#08 · PERF</text>
+  <text x="622" y="350" class="det">N_PLUS_ONE_WATERFALL</text>
+  <text x="622" y="374" class="desc">Sequential parameterized</text>
+  <text x="622" y="392" class="desc">API calls to same route</text>
+  <text x="622" y="410" class="desc">instead of batching</text>
+  <text x="622" y="440" class="tag" style="fill:#34d399;">Catches: Serial N+1 loop</text>
+
+  <rect x="608" y="476" width="272" height="156" rx="10" fill="#18161a" stroke="#fbbf24" stroke-opacity="0.35"/>
+  <text x="622" y="500" class="tag" style="fill:#fcd34d;">#09 · PERF</text>
+  <text x="622" y="522" class="det">TAIL_LATENCY_BOTTLENECK</text>
+  <text x="622" y="546" class="desc">Isolates dominant timing</text>
+  <text x="622" y="564" class="desc">phase outlier (DNS, TLS,</text>
+  <text x="622" y="582" class="desc">TTFB wait, or receive)</text>
+  <text x="622" y="612" class="tag" style="fill:#34d399;">Catches: p99 phase stall</text>
+
+  <!-- PILLAR 4: L2-L6 DNS/TCP/TLS (Emerald) -->
+  <rect x="898" y="88" width="274" height="32" rx="8" fill="#10b981" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="1035" y="109" text-anchor="middle" class="pillar" style="fill:#6ee7b7;">L2-L6 DNS / TCP / TLS</text>
+
+  <rect x="898" y="132" width="274" height="156" rx="10" fill="#0b1a1c" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="912" y="156" class="tag" style="fill:#6ee7b7;">#10 · TRANSPORT</text>
+  <text x="912" y="178" class="det">TRANSPORT_TLS_DNS_FAULT</text>
+  <text x="912" y="202" class="desc">DNS NXDOMAIN/SERVFAIL,</text>
+  <text x="912" y="220" class="desc">TCP SYN timeout/RST, and</text>
+  <text x="912" y="238" class="desc">fatal TLS Alert records</text>
+  <text x="912" y="268" class="tag" style="fill:#34d399;">Catches: Wire-level drops</text>
+
+  <rect x="898" y="304" width="274" height="156" rx="10" fill="#0b1a1c" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="912" y="328" class="tag" style="fill:#6ee7b7;">#11 · DUAL-STACK</text>
+  <text x="912" y="350" class="det">HAPPY_EYEBALLS_V6_STALL</text>
+  <text x="912" y="374" class="desc">IPv6 AAAA SYN timeout</text>
+  <text x="912" y="392" class="desc">stalling connection before</text>
+  <text x="912" y="410" class="desc">fast IPv4 fallback</text>
+  <text x="912" y="440" class="tag" style="fill:#34d399;">Catches: IPv6 blackhole</text>
+
+  <rect x="898" y="476" width="274" height="156" rx="10" fill="#0b1a1c" stroke="#34d399" stroke-opacity="0.35"/>
+  <text x="912" y="500" class="tag" style="fill:#6ee7b7;">#12 · INTEGRITY</text>
+  <text x="912" y="522" class="det">PAYLOAD_TRUNCATION</text>
+  <text x="912" y="546" class="desc">Content-Length mismatch,</text>
+  <text x="912" y="564" class="desc">malformed chunked stream,</text>
+  <text x="912" y="582" class="desc">or corrupt gzip payload</text>
+  <text x="912" y="612" class="tag" style="fill:#34d399;">Catches: Torn HTTP bodies</text>
+</svg>
