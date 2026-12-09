@@ -1,8 +1,8 @@
-//! 8 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
+//! 12 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
 
 use crate::model::{
-    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, Flow, PayloadFault, Severity,
-    TransportFault,
+    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, Flow, PayloadFault,
+    Severity, TransportFault,
 };
 use std::collections::HashMap;
 
@@ -17,6 +17,10 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
     detect_transport_tls_dns_fault(&capture.flows, &mut anomalies);
     detect_payload_fault(&capture.flows, &mut anomalies);
     detect_tail_latency_bottleneck(&capture.flows, &mut anomalies);
+    detect_sse_stream_mid_flight_fault(&capture.flows, &mut anomalies);
+    detect_rate_limit_retry_storm(&capture.flows, &mut anomalies);
+    detect_cookie_policy_rejection(&capture.flows, &mut anomalies);
+    detect_happy_eyeballs_ipv6_fallback_stall(&capture.flows, &capture.dns_records, &mut anomalies);
 
     anomalies.retain(|a| a.kind.matches_focus(focus));
     anomalies.sort_by_key(|a| match a.severity {
@@ -342,7 +346,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 continue;
             }
         }
-        if f.status == 200 && f.has_silent_fault() {
+        if f.status == 200 && f.has_silent_fault() && !is_sse_flow(f) {
             let snippet = f
                 .res_body_preview
                 .as_deref()
@@ -550,5 +554,376 @@ fn detect_tail_latency_bottleneck(flows: &[Flow], out: &mut Vec<Anomaly>) {
             ),
             fix_hint: format!("Optimize the {} phase for {} {}.", phase, f.method, f.path),
         });
+    }
+}
+
+fn is_sse_flow(f: &Flow) -> bool {
+    f.res_header("content-type")
+        .map(|ct| ct.to_ascii_lowercase().contains("text/event-stream"))
+        .unwrap_or(false)
+}
+
+// 9. SSE_STREAM_MID_FLIGHT_FAULT
+fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    for f in flows {
+        if f.status != 200 || !is_sse_flow(f) {
+            continue;
+        }
+        let mut reason: Option<String> = None;
+        if let Some(ref body) = f.res_body_preview {
+            let mut has_event_error = false;
+            let mut has_data_error = false;
+            let mut has_unclosed_json = false;
+            for raw_line in body.lines() {
+                let line = raw_line.trim();
+                let lower = line.to_ascii_lowercase();
+                if lower.starts_with("event:") {
+                    let ev = lower.trim_start_matches("event:").trim();
+                    if ev == "error" || ev.ends_with(".error") {
+                        has_event_error = true;
+                    }
+                } else if lower.starts_with("data:") {
+                    let payload = line[5..].trim();
+                    if payload.is_empty() || payload == "[DONE]" {
+                        continue;
+                    }
+                    if payload.starts_with('{') {
+                        match serde_json::from_str::<serde_json::Value>(payload) {
+                            Ok(val) => {
+                                if let Some(obj) = val.as_object() {
+                                    if obj.get("error").map(|e| !e.is_null()).unwrap_or(false)
+                                        || obj.get("type").and_then(|v| v.as_str()) == Some("error")
+                                    {
+                                        has_data_error = true;
+                                    }
+                                }
+                            }
+                            Err(_) => {
+                                has_unclosed_json = true;
+                            }
+                        }
+                    }
+                }
+            }
+            if has_event_error {
+                reason = Some("SSE stream emitted mid-flight 'event: error'".to_string());
+            } else if has_data_error {
+                reason = Some("SSE stream emitted JSON error payload in data chunk".to_string());
+            } else if has_unclosed_json {
+                reason =
+                    Some("SSE stream terminated with unclosed/malformed JSON chunk".to_string());
+            }
+        }
+        if reason.is_none() && (f.payload_fault.is_some() || f.transport_fault.is_some()) {
+            reason = Some("SSE stream aborted prematurely mid-flight".to_string());
+        }
+
+        if let Some(why) = reason {
+            out.push(Anomaly {
+                kind: AnomalyKind::SseStreamMidFlightFault,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!(
+                    "SSE mid-stream fault over HTTP 200 ({} {})",
+                    f.method, f.path
+                ),
+                evidence: format!("Flow #{} ({} {} -> 200 text/event-stream): {}.", f.id, f.method, f.path, why),
+                fix_hint: "Parse SSE event/data frames for mid-stream errors and truncated JSON chunks; implement resumable stream retry with Last-Event-ID.".to_string(),
+            });
+        }
+    }
+}
+
+// 10. RATE_LIMIT_RETRY_STORM
+fn detect_rate_limit_retry_storm(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    let mut groups: HashMap<(String, String, String), Vec<&Flow>> = HashMap::new();
+    for f in flows {
+        if f.method == "DNS" || f.method == "TCP" || f.method == "TLS" {
+            continue;
+        }
+        groups
+            .entry((f.method.clone(), f.host.clone(), normalize_path(&f.path)))
+            .or_default()
+            .push(f);
+    }
+
+    for ((method, host, norm_path), mut group) in groups {
+        group.sort_by(|a, b| {
+            a.started_ms
+                .partial_cmp(&b.started_ms)
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+        let rate_limited: Vec<usize> = group
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.status == 429 || f.status == 503)
+            .map(|(i, _)| i)
+            .collect();
+        if rate_limited.is_empty() {
+            continue;
+        }
+
+        let mut retry_after_violations = 0usize;
+        let mut rapid_hammer_retries = 0usize;
+        let mut min_delta_ms = f64::INFINITY;
+        let mut retry_after_ms_seen: Option<f64> = None;
+        let mut storm_ids = Vec::new();
+
+        for &idx in &rate_limited {
+            let f = group[idx];
+            storm_ids.push(f.id);
+            let retry_after_ms = f
+                .res_header("retry-after")
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .map(|secs| secs * 1000.0);
+            if let Some(ra) = retry_after_ms {
+                retry_after_ms_seen = Some(ra);
+            }
+            if let Some(next) = group.get(idx + 1) {
+                let delta = (next.started_ms - f.started_ms).max(0.0);
+                if delta < min_delta_ms {
+                    min_delta_ms = delta;
+                }
+                if let Some(ra) = retry_after_ms {
+                    if delta + 1.0 < ra {
+                        retry_after_violations += 1;
+                    }
+                } else if delta < 100.0 {
+                    rapid_hammer_retries += 1;
+                }
+            }
+        }
+
+        if retry_after_violations > 0 || (rate_limited.len() >= 2 && rapid_hammer_retries >= 2) {
+            let primary = storm_ids.first().copied();
+            let related = storm_ids.iter().skip(1).copied().collect();
+            let detail = if retry_after_violations > 0 {
+                format!(
+                    "{} retries violated Retry-After ({:.0}ms) with min interval {:.0}ms",
+                    retry_after_violations,
+                    retry_after_ms_seen.unwrap_or(0.0),
+                    min_delta_ms
+                )
+            } else {
+                format!(
+                    "{} rapid retries hammered <100ms apart (min {:.0}ms) without backoff",
+                    rapid_hammer_retries, min_delta_ms
+                )
+            };
+            out.push(Anomaly {
+                kind: AnomalyKind::RateLimitRetryStorm,
+                severity: Severity::High,
+                primary_flow_id: primary,
+                related_flow_ids: related,
+                title: format!(
+                    "Rate-limit retry storm: {}x 429/503 on {} {}",
+                    rate_limited.len(),
+                    method,
+                    norm_path
+                ),
+                evidence: format!(
+                    "{} failed responses on {}{}; {} ({}x retry amplification).",
+                    rate_limited.len(),
+                    host,
+                    norm_path,
+                    detail,
+                    group.len()
+                ),
+                fix_hint: "Honor the Retry-After response header and apply exponential backoff with jitter + circuit breaking.".to_string(),
+            });
+        }
+    }
+}
+
+// 11. COOKIE_POLICY_REJECTION
+fn detect_cookie_policy_rejection(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    for (i, f) in flows.iter().enumerate() {
+        let set_cookies: Vec<&str> = f
+            .res_headers
+            .iter()
+            .filter(|h| h.name.eq_ignore_ascii_case("set-cookie"))
+            .map(|h| h.value.as_str())
+            .collect();
+        if set_cookies.is_empty() {
+            continue;
+        }
+
+        for sc in set_cookies {
+            let parts: Vec<&str> = sc.split(';').map(|s| s.trim()).collect();
+            let cookie_name = parts
+                .first()
+                .and_then(|p| p.split('=').next())
+                .unwrap_or("cookie")
+                .trim();
+            let mut has_secure = false;
+            let mut samesite: Option<String> = None;
+            let mut max_age: Option<i64> = None;
+            let mut domain: Option<String> = None;
+            let mut path: Option<String> = None;
+
+            for attr in parts.iter().skip(1) {
+                let lower = attr.to_ascii_lowercase();
+                if lower == "secure" {
+                    has_secure = true;
+                } else if let Some(v) = lower.strip_prefix("samesite=") {
+                    samesite = Some(v.trim().to_string());
+                } else if let Some(v) = lower.strip_prefix("max-age=") {
+                    max_age = v.trim().parse::<i64>().ok();
+                } else if let Some(v) = lower.strip_prefix("domain=") {
+                    domain = Some(v.trim().trim_start_matches('.').to_string());
+                } else if let Some(v) = lower.strip_prefix("path=") {
+                    path = Some(v.trim().to_string());
+                }
+            }
+
+            let mut reason: Option<String> = None;
+            let mut related_id: Option<usize> = None;
+
+            if has_secure && f.scheme.eq_ignore_ascii_case("http") {
+                reason = Some(format!(
+                    "Set-Cookie '{}' has Secure attribute over insecure http://",
+                    cookie_name
+                ));
+            } else if samesite.as_deref() == Some("none") && !has_secure {
+                reason = Some(format!(
+                    "Set-Cookie '{}' has SameSite=None without required Secure attribute",
+                    cookie_name
+                ));
+            } else if let Some(ma) = max_age {
+                if ma <= 0 && is_auth_endpoint(&f.path) {
+                    reason = Some(format!(
+                        "Set-Cookie '{}' on auth endpoint has expired Max-Age={}",
+                        cookie_name, ma
+                    ));
+                }
+            }
+
+            // Check subsequent request to same host that omitted Cookie
+            if reason.is_none() {
+                if let Some(next) = flows[i + 1..].iter().take(10).find(|nf| {
+                    nf.host.eq_ignore_ascii_case(&f.host)
+                        && nf.req_header("cookie").is_none()
+                        && (nf.status == 401 || nf.status == 403)
+                }) {
+                    if let Some(ref d) = domain {
+                        if !next.host.to_ascii_lowercase().ends_with(d) {
+                            reason = Some(format!(
+                                "Set-Cookie '{}' Domain='{}' does not match follow-up host '{}'",
+                                cookie_name, d, next.host
+                            ));
+                            related_id = Some(next.id);
+                        }
+                    }
+                    if reason.is_none() {
+                        if let Some(ref p) = path {
+                            if !next.path.starts_with(p) {
+                                reason = Some(format!(
+                                    "Set-Cookie '{}' Path='{}' does not match follow-up path '{}'",
+                                    cookie_name, p, next.path
+                                ));
+                                related_id = Some(next.id);
+                            }
+                        }
+                    }
+                    if reason.is_none()
+                        && matches!(samesite.as_deref(), Some("strict") | Some("lax"))
+                    {
+                        if let Some(origin) = next.req_header("origin") {
+                            if !origin
+                                .to_ascii_lowercase()
+                                .contains(&f.host.to_ascii_lowercase())
+                            {
+                                reason = Some(format!(
+                                    "Set-Cookie '{}' SameSite={} blocked on cross-origin request from '{}'",
+                                    cookie_name,
+                                    samesite.as_deref().unwrap_or(""),
+                                    origin
+                                ));
+                                related_id = Some(next.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let Some(why) = reason {
+                out.push(Anomaly {
+                    kind: AnomalyKind::CookiePolicyRejection,
+                    severity: Severity::High,
+                    primary_flow_id: Some(f.id),
+                    related_flow_ids: related_id.into_iter().collect(),
+                    title: format!("Cookie policy rejection for '{}' on {} {}", cookie_name, f.method, f.path),
+                    evidence: format!("Flow #{} ({}://{}{}): {}.", f.id, f.scheme, f.host, f.path, why),
+                    fix_hint: "Align Set-Cookie Secure, SameSite, Domain, Path, and Max-Age attributes with the request scheme and origin.".to_string(),
+                });
+                break;
+            }
+        }
+    }
+}
+
+// 12. HAPPY_EYEBALLS_IPV6_FALLBACK_STALL
+fn detect_happy_eyeballs_ipv6_fallback_stall(
+    flows: &[Flow],
+    dns_records: &[DnsRecord],
+    out: &mut Vec<Anomaly>,
+) {
+    let mut ipv6_hosts: HashMap<String, bool> = HashMap::new();
+    for d in dns_records {
+        if d.qtype.eq_ignore_ascii_case("AAAA") && d.rcode.eq_ignore_ascii_case("NOERROR") {
+            ipv6_hosts.insert(d.qname.to_ascii_lowercase(), true);
+        }
+    }
+
+    for (i, f) in flows.iter().enumerate() {
+        let is_ipv6_ip = f
+            .server_ip
+            .as_deref()
+            .map(|ip| ip.contains(':'))
+            .unwrap_or(false);
+        let failed_connect =
+            matches!(f.transport_fault, Some(TransportFault::SynTimeout)) || f.status == 0;
+        if !is_ipv6_ip || !failed_connect || f.duration_ms < 150.0 {
+            continue;
+        }
+
+        if let Some(v4) = flows[i + 1..].iter().take(10).find(|nf| {
+            nf.host.eq_ignore_ascii_case(&f.host)
+                && (nf.started_ms - f.started_ms).abs() <= 10_000.0
+                && nf.status > 0
+                && nf
+                    .server_ip
+                    .as_deref()
+                    .map(|ip| ip.contains('.') && !ip.contains(':'))
+                    .unwrap_or(false)
+        }) {
+            let dns_note = if ipv6_hosts.contains_key(&f.host.to_ascii_lowercase()) {
+                "after dual-stack AAAA+A DNS resolution"
+            } else {
+                "on dual-stack connection attempt"
+            };
+            out.push(Anomaly {
+                kind: AnomalyKind::HappyEyeballsIpv6FallbackStall,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: vec![v4.id],
+                title: format!(
+                    "Happy Eyeballs IPv6 fallback stall on {} ({:.0}ms wasted)",
+                    f.host, f.duration_ms
+                ),
+                evidence: format!(
+                    "Flow #{} timed out connecting to IPv6 {} ({:.0}ms) {} before flow #{} succeeded on IPv4 {} ({:.0}ms).",
+                    f.id,
+                    f.server_ip.as_deref().unwrap_or("ipv6"),
+                    f.duration_ms,
+                    dns_note,
+                    v4.id,
+                    v4.server_ip.as_deref().unwrap_or("ipv4"),
+                    v4.duration_ms
+                ),
+                fix_hint: "Fix broken IPv6 routing/firewall on the target host or remove unreachable AAAA DNS records.".to_string(),
+            });
+        }
     }
 }

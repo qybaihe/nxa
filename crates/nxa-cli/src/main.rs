@@ -1,10 +1,10 @@
 mod proxy;
 
 use nxa_core::{
-    critique, diff_captures, format_critique, format_diff, parse_capture, parse_capture_with_vault,
-    render_waterfall_svg, CritiqueFocus, SecretVault,
+    critique, diff_captures, export_sanitized_har, format_critique, format_diff, parse_capture,
+    parse_capture_with_vault, render_waterfall_svg, CritiqueFocus, SecretVault,
 };
-use nxa_lang::{eval_query, filter_flows, gbnf_grammar, spec_text};
+use nxa_lang::{eval_query, filter_flows, gbnf_grammar, render_safe_curl, spec_text};
 use std::env;
 use std::fs;
 use std::process;
@@ -25,6 +25,9 @@ fn main() {
         "query" | "eval" => cmd_query(&args[1..]),
         "diff" => cmd_diff(&args[1..]),
         "draw" => cmd_draw(&args[1..]),
+        "sanitize" => cmd_sanitize(&args[1..]),
+        "curl" => cmd_curl(&args[1..]),
+        "setup" => cmd_setup(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
         "mcp" => cmd_mcp(),
         "spec" => cmd_spec(&args[1..]),
@@ -47,6 +50,9 @@ USAGE:
   nxa query '<pipe_expr>' <file>
   nxa diff <good_file> <bad_file> [--json]
   nxa draw <file> --out <path.svg> [--filter '<pipe_expr>']
+  nxa sanitize <file> --out <clean.har>
+  nxa curl <flow_id> <file>
+  nxa setup [--client claude|cursor|codex|windsurf|vscode] [--dry-run]
   nxa capture --out <capture.har> [--critique] -- <command> [args...]
   nxa mcp
   nxa spec [--gbnf]
@@ -394,4 +400,207 @@ fn cmd_doctor() -> i32 {
     } else {
         1
     }
+}
+
+fn cmd_sanitize(args: &[String]) -> i32 {
+    let mut input: Option<&str> = None;
+    let mut out_path: Option<&str> = None;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "-o" => {
+                i += 1;
+                out_path = args.get(i).map(|s| s.as_str());
+            }
+            s if !s.starts_with('-') && input.is_none() => input = Some(s),
+            other => {
+                eprintln!("Unknown argument: {other}");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+    let (Some(in_file), Some(out_file)) = (input, out_path) else {
+        eprintln!("Usage: nxa sanitize <input.har|pcap|pcapng|jsonl|gz> --out <clean.har>");
+        return 2;
+    };
+    let bytes = match fs::read(in_file) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Failed to read {in_file}: {e}");
+            return 1;
+        }
+    };
+    let cap = match parse_capture(&bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Parse error: {e}");
+            return 1;
+        }
+    };
+    let har_json = export_sanitized_har(&cap);
+    if let Err(e) = fs::write(out_file, har_json) {
+        eprintln!("Failed to write {out_file}: {e}");
+        return 1;
+    }
+    println!(
+        "Sanitized {} flows -> {} ({} secrets vaulted, 0 raw secrets emitted)",
+        cap.flows.len(),
+        out_file,
+        cap.vault.total_redacted()
+    );
+    0
+}
+
+fn cmd_curl(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        eprintln!("Usage: nxa curl <flow_id> <file>");
+        return 2;
+    }
+    let id_str = args[0].trim_start_matches('#');
+    let Ok(id) = id_str.parse::<usize>() else {
+        eprintln!("Invalid flow id '{}'", args[0]);
+        return 2;
+    };
+    let path = &args[1];
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Failed to read {path}: {e}");
+            return 1;
+        }
+    };
+    let cap = match parse_capture(&bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Parse error: {e}");
+            return 1;
+        }
+    };
+    let Some(flow) = cap.flows.iter().find(|f| f.id == id) else {
+        eprintln!("Flow #{id} not found.");
+        return 1;
+    };
+    println!("{}", render_safe_curl(flow));
+    0
+}
+
+fn cmd_setup(args: &[String]) -> i32 {
+    let mut client = "claude".to_string();
+    let mut dry_run = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--client" => {
+                i += 1;
+                if let Some(c) = args.get(i) {
+                    client = c.to_ascii_lowercase();
+                }
+            }
+            "--dry-run" => dry_run = true,
+            other => {
+                eprintln!("Unknown argument: {other}");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    let (label, config_path, snippet) = match client.as_str() {
+        "claude" => (
+            "Claude Code",
+            format!("{home}/.claude.json"),
+            serde_json::json!({
+                "mcpServers": {
+                    "nxa": { "command": "nxa", "args": ["mcp"] }
+                }
+            }),
+        ),
+        "cursor" => (
+            "Cursor",
+            format!("{home}/.cursor/mcp.json"),
+            serde_json::json!({
+                "mcpServers": {
+                    "nxa": { "command": "nxa", "args": ["mcp"] }
+                }
+            }),
+        ),
+        "codex" => (
+            "Codex CLI",
+            format!("{home}/.codex/config.toml"),
+            serde_json::json!({
+                "mcp_servers": {
+                    "nxa": { "command": "nxa", "args": ["mcp"] }
+                }
+            }),
+        ),
+        "windsurf" => (
+            "Windsurf",
+            format!("{home}/.codeium/windsurf/mcp_config.json"),
+            serde_json::json!({
+                "mcpServers": {
+                    "nxa": { "command": "nxa", "args": ["mcp"] }
+                }
+            }),
+        ),
+        "vscode" => (
+            "VS Code",
+            ".vscode/mcp.json".to_string(),
+            serde_json::json!({
+                "servers": {
+                    "nxa": { "type": "stdio", "command": "nxa", "args": ["mcp"] }
+                }
+            }),
+        ),
+        other => {
+            eprintln!(
+                "Unsupported client '{other}' (expected claude|cursor|codex|windsurf|vscode)"
+            );
+            return 2;
+        }
+    };
+
+    let pretty = serde_json::to_string_pretty(&snippet).unwrap_or_default();
+    if dry_run || client == "codex" {
+        println!("[nxa setup] Client: {label}");
+        println!("[nxa setup] Target: {config_path}");
+        if dry_run {
+            println!("[nxa setup] Dry-run (no files modified):\n{pretty}");
+        } else {
+            println!("[nxa setup] Add to {config_path}:\n\n[mcp_servers.nxa]\ncommand = \"nxa\"\nargs = [\"mcp\"]");
+        }
+        return 0;
+    }
+
+    let path = std::path::Path::new(&config_path);
+    if let Some(parent) = path.parent() {
+        if let Err(e) = fs::create_dir_all(parent) {
+            eprintln!("Failed to create directory {}: {e}", parent.display());
+            return 1;
+        }
+    }
+    let mut doc: serde_json::Value = if path.exists() {
+        fs::read_to_string(path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| serde_json::json!({}))
+    } else {
+        serde_json::json!({})
+    };
+    let key = if client == "vscode" {
+        "servers"
+    } else {
+        "mcpServers"
+    };
+    if !doc.get(key).map(|v| v.is_object()).unwrap_or(false) {
+        doc[key] = serde_json::json!({});
+    }
+    doc[key]["nxa"] = snippet[key]["nxa"].clone();
+    if let Err(e) = fs::write(path, serde_json::to_string_pretty(&doc).unwrap_or(pretty)) {
+        eprintln!("Failed to write {config_path}: {e}");
+        return 1;
+    }
+    println!("[nxa setup] Configured {label} MCP server at {config_path}");
+    0
 }

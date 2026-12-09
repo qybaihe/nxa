@@ -9,6 +9,7 @@ pub enum Source {
     Secrets,
     Stats,
     Inspect(usize),
+    Curl(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,14 @@ pub enum SortKey {
     TimeAsc,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroupKey {
+    Host,
+    Status,
+    Method,
+    Route,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Stage {
     Failed,
@@ -37,6 +46,8 @@ pub enum Stage {
     Trace,
     Sort(SortKey),
     Limit(usize),
+    GroupBy(GroupKey),
+    Curl,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +90,12 @@ fn parse_source(s: &str) -> Result<Source> {
                     .parse::<usize>()
                     .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{s}'")))?;
                 Ok(Source::Inspect(id))
+            } else if let Some(inner) = strip_call(s, "curl") {
+                let id_str = inner.trim().trim_start_matches('#');
+                let id = id_str
+                    .parse::<usize>()
+                    .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{s}'")))?;
+                Ok(Source::Curl(id))
             } else {
                 Err(NxaError::InvalidQuery(format!("unknown source '{s}'")))
             }
@@ -93,6 +110,20 @@ fn parse_stage(s: &str) -> Result<Stage> {
     }
     if lower == "trace" {
         return Ok(Stage::Trace);
+    }
+    if lower == "curl" {
+        return Ok(Stage::Curl);
+    }
+    if let Some(inner) = strip_call(s, "group_by") {
+        return match unquote(inner).to_ascii_lowercase().as_str() {
+            "host" => Ok(Stage::GroupBy(GroupKey::Host)),
+            "status" => Ok(Stage::GroupBy(GroupKey::Status)),
+            "method" => Ok(Stage::GroupBy(GroupKey::Method)),
+            "route" | "path" => Ok(Stage::GroupBy(GroupKey::Route)),
+            other => Err(NxaError::InvalidQuery(format!(
+                "unknown group_by key '{other}'"
+            ))),
+        };
     }
     if let Some(inner) = strip_call(s, "status") {
         let t = inner.trim();

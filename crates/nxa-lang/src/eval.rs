@@ -1,6 +1,6 @@
-use crate::parser::{parse_pipeline, CmpOp, SortKey, Source, Stage};
-use nxa_core::{critique, format_critique, Capture, CritiqueFocus, Flow, Result};
-use std::collections::HashSet;
+use crate::parser::{parse_pipeline, CmpOp, GroupKey, SortKey, Source, Stage};
+use nxa_core::{critique, format_critique, normalize_path, Capture, CritiqueFocus, Flow, Result};
+use std::collections::{BTreeMap, HashSet};
 
 #[derive(Debug, Clone)]
 pub struct QueryOutput {
@@ -165,10 +165,51 @@ pub fn eval_query(capture: &Capture, expr: &str) -> Result<QueryOutput> {
                 matched_flow_ids: vec![f.id],
             })
         }
+        Source::Curl(id) => {
+            let Some(f) = capture.flows.iter().find(|f| f.id == id) else {
+                return Ok(QueryOutput {
+                    text: format!("Flow #{id} not found."),
+                    matched_flow_ids: Vec::new(),
+                });
+            };
+            Ok(QueryOutput {
+                text: render_safe_curl(f),
+                matched_flow_ids: vec![f.id],
+            })
+        }
         Source::Flows => {
             let mut flows: Vec<&Flow> = capture.flows.iter().collect();
             apply_stages(capture, &mut flows, &pipe.stages);
             let ids: Vec<usize> = flows.iter().map(|f| f.id).collect();
+
+            if let Some(Stage::GroupBy(key)) = pipe
+                .stages
+                .iter()
+                .rev()
+                .find(|s| matches!(s, Stage::GroupBy(_)))
+            {
+                return Ok(QueryOutput {
+                    text: render_group_by(&flows, *key),
+                    matched_flow_ids: ids,
+                });
+            }
+
+            if pipe.stages.iter().any(|s| matches!(s, Stage::Curl)) {
+                let text = if flows.is_empty() {
+                    "No flows matched for curl export.".to_string()
+                } else {
+                    flows
+                        .iter()
+                        .map(|f| format!("# Flow #{}\n{}", f.id, render_safe_curl(f)))
+                        .collect::<Vec<_>>()
+                        .join("\n\n")
+                };
+                return Ok(QueryOutput {
+                    text,
+                    matched_flow_ids: ids,
+                });
+            }
+
             let mut out = format!(
                 "FLOWS ({} matched / {} total)\n",
                 flows.len(),
@@ -260,6 +301,141 @@ fn apply_stages<'a>(capture: &'a Capture, flows: &mut Vec<&'a Flow>, stages: &[S
                 });
             }
             Stage::Limit(n) => flows.truncate(*n),
+            Stage::GroupBy(_) | Stage::Curl => {}
         }
     }
+}
+
+fn percentile(sorted: &[f64], pct: usize) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((sorted.len() - 1) * pct) / 100;
+    sorted[idx]
+}
+
+fn render_group_by(flows: &[&Flow], key: GroupKey) -> String {
+    let mut buckets: BTreeMap<String, Vec<&Flow>> = BTreeMap::new();
+    for f in flows {
+        let k = match key {
+            GroupKey::Host => f.host.clone(),
+            GroupKey::Status => f.status.to_string(),
+            GroupKey::Method => f.method.clone(),
+            GroupKey::Route => format!("{} {}", f.method, normalize_path(&f.path)),
+        };
+        buckets.entry(k).or_default().push(f);
+    }
+
+    let key_name = match key {
+        GroupKey::Host => "host",
+        GroupKey::Status => "status",
+        GroupKey::Method => "method",
+        GroupKey::Route => "route",
+    };
+    let mut out = format!(
+        "GROUP_BY({}) | {} groups | {} flows\n",
+        key_name,
+        buckets.len(),
+        flows.len()
+    );
+    let mut rows: Vec<(String, usize, usize, f64, f64, f64)> = buckets
+        .into_iter()
+        .map(|(k, group)| {
+            let count = group.len();
+            let failed = group.iter().filter(|f| f.is_failed()).count();
+            let mut durs: Vec<f64> = group.iter().map(|f| f.duration_ms).collect();
+            durs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            (
+                k,
+                count,
+                failed,
+                percentile(&durs, 50),
+                percentile(&durs, 95),
+                percentile(&durs, 99),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+
+    for (k, count, failed, p50, p95, p99) in rows {
+        let err_pct = if count > 0 {
+            (failed as f64 / count as f64) * 100.0
+        } else {
+            0.0
+        };
+        out.push_str(&format!(
+            "  {:<32} count:{:<4} err:{:>5.1}%  p50:{:>6.0}ms  p95:{:>6.0}ms  p99:{:>6.0}ms\n",
+            k, count, err_pct, p50, p95, p99
+        ));
+    }
+    out
+}
+
+/// Render a ready-to-run, secret-safe `curl` reproduction command where vaulted
+/// credentials (`<JWT#1 ...>`, `<BEARER#1>`, `<COOKIE:sid#1>`, etc.) become
+/// safe `$NXA_*` environment variable placeholders.
+pub fn render_safe_curl(f: &Flow) -> String {
+    let mut parts = vec![format!("curl -i -X {}", f.method)];
+    for h in &f.req_headers {
+        let lower = h.name.to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "content-length" | "host" | "connection" | "accept-encoding"
+        ) {
+            continue;
+        }
+        let val = vault_tokens_to_env_vars(&h.value);
+        let quote = if val.contains("$NXA_") { '"' } else { '\'' };
+        parts.push(format!("  -H {}{}: {}{}", quote, h.name, val, quote));
+    }
+    if let Some(ref body) = f.req_body_preview {
+        let clean = vault_tokens_to_env_vars(body);
+        let escaped = clean.replace('\'', "'\\''");
+        parts.push(format!("  --data-raw '{}'", escaped));
+    }
+    let url = vault_tokens_to_env_vars(&f.url_display());
+    let quote = if url.contains("$NXA_") { '"' } else { '\'' };
+    parts.push(format!("  {}{}{}", quote, url, quote));
+    parts.join(" \\\n")
+}
+
+fn vault_tokens_to_env_vars(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            if let Some(end_rel) = input[i..].find('>') {
+                let inner = &input[i + 1..i + end_rel];
+                if let Some(env_var) = token_inner_to_env(inner) {
+                    out.push_str(&env_var);
+                    i += end_rel + 1;
+                    continue;
+                }
+            }
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+fn token_inner_to_env(inner: &str) -> Option<String> {
+    let head = inner.split_whitespace().next()?;
+    let (prefix, id) = head.split_once('#')?;
+    if !id.chars().all(|c| c.is_ascii_digit()) || id.is_empty() {
+        return None;
+    }
+    let normalized: String = prefix
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    Some(format!("$NXA_{}_{}", normalized, id))
 }

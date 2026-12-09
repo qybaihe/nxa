@@ -36,12 +36,12 @@ jobs:
       - name: WASM build check
         run: cargo build --target wasm32-unknown-unknown --profile wasm-release -p nxa-wasm
 
-      - name: Release build & binary size gate (< 2.5 MB)
+      - name: Release build & binary size gate (< 2 MB)
         run: |
           cargo build --release
           SIZE=$(wc -c < target/release/nxa)
           echo "nxa release binary size: $SIZE bytes"
-          test "$SIZE" -lt 2621440
+          test "$SIZE" -lt 2097152
 
-      - name: 12-scenario benchmark & zero-leak audit
+      - name: 20-scenario benchmark & zero-leak audit
         run: cargo run --release -p nxa-cli --example bench_suite

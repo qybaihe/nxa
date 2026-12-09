@@ -1,6 +1,6 @@
 {
   "name": "nxa-mcp",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Network X-ray Anything — < 2 MB pure-Rust headless network forensics & API root-cause engine for AI agents",
   "license": "MIT",
   "type": "module",

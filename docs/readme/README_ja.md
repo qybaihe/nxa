@@ -1,6 +1,6 @@
 <div align="center">
 
-[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · **日本語** · [한국어](README_ko.md)
+[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · **日本語** · [한국어](README_ko.md) · [Türkçe](README_tr.md) · [Русский](README_ru.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Українська](README_uk.md) · [Polski](README_pl.md) · [Português (Brasil)](README_pt-BR.md) · [العربية](README_ar.md) · [فارسی](README_fa.md) · [Bahasa Indonesia](README_id.md) · [Italiano](README_it.md) · [Ελληνικά](README_el.md) · [മലയാളം](README_ml.md) · [Roman Urdu](README_ur-Latn.md) · [Română](README_ro.md)
 
 <br />
 
@@ -8,34 +8,66 @@
 
 # NXA: Network X-ray Anything
 
-### **Capture → Vault → Critique。パケットログのコンテキスト溢れを過去のものに。**
+### **キャプチャ → 秘匿化 → 根本原因診断。パケット洪水に終止符を。**
 
-AI コーディングエージェント向けに設計された **`721 KB` の純粋 Rust・C 依存ゼロ** のヘッドレスネットワーク解析・API 根本原因診断エンジン。<br />
-`.har`・`.pcap`・`.pcapng` を直接解析し、**すべての機密情報（平文残存 `0` 件）** をセマンティック指紋へ置換したうえで、**16/16** のベンチマークで 316,824 トークンを **1,907 トークン（`99.40%` 削減）** に圧縮します。
+わずか 753 KB の純 Rust・C 依存ゼロのヘッドレスネットワークフォレンジック＆API根本原因分析エンジン。AI コーディングエージェント向けに設計され、.har / .har.gz / .pcap / .pcapng / .jsonl を解析。12 の決定論的因果検出器とゼロリーク・シークレットボールトを備え、20/20 ベンチマークで 372,414 トークンを 2,570 トークン（99.31% 削減）に圧縮します。
+
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+
+**[🌐 公式サイト＆ブラウザ WASM プレイグラウンド](https://qybaihe.github.io/nxa/)**
+
+<img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
 
 </div>
 
 ---
 
-> [!IMPORTANT]
-> **ゼロリーク・完全ローカル保証：** NXA はテレメトリなしで 100% ローカル実行されます。JWT・Bearer/Basic/Digest ヘッダー・Cookie・API キー・機密 JSON/フォーム項目は `nxa-core` 内で出力前に完全マスクされます。
-
 ## クイックスタート
 
 ```sh
-# ワンコマンドインストール (macOS / Linux)
+# Install NXA v1.0.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
-nxa doctor
 
-# 根本原因診断 / Nxa-Pipe クエリ / 差分比較 / ローカルプロキシ取得 / SVG 生成
-nxa critique capture.har
-nxa query 'flows | failed | trace | top(10)' capture.har
-nxa diff good.har bad.har
-nxa capture --out trace.har --critique -- npm test
-nxa draw capture.har --out waterfall.svg
+# 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
+nxa critique trace.har.gz
+
+# Nxa-Pipe aggregation & secret-safe curl reproduction
+nxa query 'flows | group_by(route)' trace.har
+nxa curl 3 trace.har
+
+# Export 100% zero-leak sanitized .har for GitHub Issues / PRs
+nxa sanitize trace.har --out clean.har
+
+# Configure MCP for Claude Code / Cursor / Codex / Windsurf / VS Code
+nxa setup --client claude
+claude plugin marketplace add qybaihe/nxa
 ```
 
-## MCP 設定（4 ツール、`< 600` トークン）
+## 12 の因果ルートコース検出器
+
+1. `AUTH_REFRESH_RACE` — Stale/expired JWT race vs concurrent `/refresh`
+2. `REDIRECT_AUTH_STRIP` — Cross-origin `301/302/307/308` stripping `Authorization`
+3. `CORS_PREFLIGHT_FAILURE` — Missing/mismatched `ACAO` / `ACAH` on `OPTIONS`
+4. `SILENT_HTTP200_FAULT` — GraphQL `errors[]`, `success:false`, gRPC non-zero, WS abnormal close
+5. `N_PLUS_ONE_WATERFALL` — Sequential parameterized API waterfalls
+6. `TRANSPORT_TLS_DNS_FAULT` — DNS `NXDOMAIN`/`SERVFAIL`, TCP SYN timeout/RST, TLS alerts
+7. `PAYLOAD_TRUNCATION_OR_CORRUPTION` — Truncated `Content-Length`, malformed chunked/gzip
+8. `TAIL_LATENCY_BOTTLENECK` — Dominant timing phase outlier isolation
+9. `SSE_STREAM_MID_FLIGHT_FAULT` — HTTP 200 `text/event-stream` mid-flight LLM/MCP errors & unclosed JSON
+10. `RATE_LIMIT_RETRY_STORM` — `429`/`503` retries violating `Retry-After` or hammering `<100ms`
+11. `COOKIE_POLICY_REJECTION` — `Secure` over `http://`, `SameSite=None` without `Secure`, expired `Max-Age=0`, `Domain`/`Path` mismatch
+12. `HAPPY_EYEBALLS_IPV6_FALLBACK_STALL` — IPv6 `AAAA` SYN timeout before IPv4 fallback
+
+## 20 ターゲット・ベンチマーク
+
+| Metric | Measured Result (`v1.0.0`) |
+| --- | --- |
+| Deterministic Recall | **20 / 20 (100%)** |
+| Token Compression | **372,414 → 2,570 tokens (`99.31%` reduction)** |
+| Raw Secrets Leaked | **`0` plaintext survivors** |
+| Release Binary Size | **`753 KB` stripped pure Rust** |
+
+## Agent & MCP セットアップ
 
 ```json
 {
@@ -48,5 +80,4 @@ nxa draw capture.har --out waterfall.svg
 }
 ```
 
-## ライセンス
-MIT — 詳細は [`LICENSE`](../../LICENSE) を参照してください。
+Full English documentation: [README.md](../../README.md) · License: [MIT](../../LICENSE)

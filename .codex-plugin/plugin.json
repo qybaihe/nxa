@@ -1,0 +1,15 @@
+{
+  "name": "nxa",
+  "version": "1.0.0",
+  "description": "Network X-ray Anything — Pure-Rust headless network forensics & API root-cause engine for Codex & AI agents",
+  "repository": "https://github.com/qybaihe/nxa",
+  "mcpServers": {
+    "nxa": {
+      "command": "nxa",
+      "args": ["mcp"]
+    }
+  },
+  "skills": [
+    "./.agents/skills/nxa/SKILL.md"
+  ]
+}

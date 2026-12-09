@@ -1,0 +1,31 @@
+{
+  "name": "nxa",
+  "version": "1.0.0",
+  "description": "Network X-ray Anything — < 1 MB pure-Rust headless network forensics & API root-cause engine for AI agents (12 causal detectors, Zero-Leak Vault, HAR/PCAP/PCAPNG/JSONL/GZ)",
+  "author": {
+    "name": "qybaihe",
+    "url": "https://github.com/qybaihe"
+  },
+  "repository": "https://github.com/qybaihe/nxa",
+  "homepage": "https://qybaihe.github.io/nxa/",
+  "license": "MIT",
+  "keywords": [
+    "network",
+    "forensics",
+    "har",
+    "pcap",
+    "pcapng",
+    "mcp",
+    "wireshark",
+    "api-debugging"
+  ],
+  "mcpServers": {
+    "nxa": {
+      "command": "nxa",
+      "args": ["mcp"]
+    }
+  },
+  "skills": [
+    "./.agents/skills/nxa"
+  ]
+}
