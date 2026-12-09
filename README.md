@@ -1,6 +1,6 @@
 <div align="center">
 
-**English** · [简体中文](docs/readme/README_zh.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md)
+**English** · [简体中文](docs/readme/README_zh.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md) · [Türkçe](docs/readme/README_tr.md) · [Русский](docs/readme/README_ru.md) · [Tiếng Việt](docs/readme/README_vi.md) · [ไทย](docs/readme/README_th.md) · [Deutsch](docs/readme/README_de.md) · [Español](docs/readme/README_es.md) · [Français](docs/readme/README_fr.md) · [Українська](docs/readme/README_uk.md) · [Polski](docs/readme/README_pl.md) · [Português (Brasil)](docs/readme/README_pt-BR.md) · [العربية](docs/readme/README_ar.md) · [فارسی](docs/readme/README_fa.md) · [Bahasa Indonesia](docs/readme/README_id.md) · [Italiano](docs/readme/README_it.md) · [Ελληνικά](docs/readme/README_el.md) · [മലയാളം](docs/readme/README_ml.md) · [Roman Urdu](docs/readme/README_ur-Latn.md) · [Română](docs/readme/README_ro.md)
 
 <br />
 
@@ -10,26 +10,28 @@
 
 ### **Capture → Vault → Critique. Make Packet Flooding History.**
 
-A **`721 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
-Ingests `.har`, `.pcap`, and `.pcapng`, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 316,824 raw tokens down to **1,907 tokens (`99.40%` reduction)** across **16/16** deterministic benchmarks.
+A **`753 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
+Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl`, runs **12 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 372,414 raw tokens down to **2,570 tokens (`99.31%` reduction)** across **20/20** deterministic benchmarks.
 
-[![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v0.1.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-721_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-16-targets) [![WASM + npx](https://img.shields.io/badge/WASM_+_npx-nxa--mcp-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](#quick-start) [![MCP Server](https://img.shields.io/badge/MCP-4_Tools_(%3C600_tok)-0ea5e9?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-16%2F16_Recall-38bdf8?style=for-the-badge)](#benchmark-16-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![WASM + npx](https://img.shields.io/badge/WASM_+_npx-nxa--mcp-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![MCP Server](https://img.shields.io/badge/MCP-4_Tools_(%3C600_tok)-0ea5e9?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
-[Quick Start](#quick-start) · [How NXA Works](#how-nxa-works) · [Side-by-Side Showcase](#side-by-side-showcase) · [Evidence & Limits](#evidence-and-limits) · [Protocol & Fault Coverage](#protocol-and-fault-coverage) · [16-Target Benchmark](#benchmark-16-targets) · [Nxa-Pipe Reference](#nxa-pipe-reference) · [Agent Setup](#agent-setup) · [FAQ](#faq)
+**[🌐 Official Website & Live WASM Playground](https://qybaihe.github.io/nxa/)**
+
+[Quick Start](#quick-start) · [How NXA Works](#how-nxa-works) · [Side-by-Side Showcase](#side-by-side-showcase) · [Evidence & Limits](#evidence-and-limits) · [Protocol & Fault Coverage](#protocol-and-fault-coverage) · [20-Target Benchmark](#benchmark-20-targets) · [Nxa-Pipe Reference](#nxa-pipe-reference) · [Agent Setup](#agent-setup) · [FAQ](#faq)
 
 </div>
 
 ---
 
 > [!IMPORTANT]
-> **Zero-Leak & Local-Only Guarantee:** NXA runs 100% locally with zero telemetry and zero network egress. Every JWT, Bearer/Basic/Digest header, Cookie, API key, query secret, and sensitive JSON/form field is scrubbed inside `nxa-core` **before** any critique report, query result, diff, or SVG is emitted (`0` raw secrets leaked across all 16 benchmark targets and 25+ red-team secret formats).
+> **Zero-Leak & Local-Only Guarantee:** NXA runs 100% locally with zero telemetry and zero network egress. Every JWT, Bearer/Basic/Digest header, Cookie, API key, query secret, and sensitive JSON/form field is scrubbed inside `nxa-core` **before** any critique report, query result, diff, sanitized `.har`, `curl` export, or SVG is emitted (`0` raw secrets leaked across all 20 benchmark targets and 32+ red-team secret formats).
 
 ## Side-by-Side Showcase
 
 <div align="center">
 <img src="docs/assets/nxa-vs-raw-showcase.svg" alt="Side-by-side: Raw capture flood vs NXA deterministic X-ray autopsy" width="1200" />
 
-*Measured numbers from `cargo run --release -p nxa-cli --example bench_suite` (16 deterministic captures). See [Evidence and limits](#evidence-and-limits).*
+*Measured numbers from `cargo run --release -p nxa-cli --example bench_suite` (20 deterministic captures). See [Evidence and limits](#evidence-and-limits).*
 </div>
 
 <br />
@@ -137,7 +139,7 @@ flowchart LR
 
 ## Evidence and Limits
 
-- **Measured deterministic fixtures:** The 16-scenario benchmark (`crates/nxa-cli/examples/bench_suite.rs`) synthesizes realistic noisy `.har`, `.pcap`, and `.pcapng` captures with hundreds of background 200 OK flows and synthetic credentials. All numbers in this README are measured directly from that runner.
+- **Measured deterministic fixtures:** The 20-scenario benchmark (`crates/nxa-cli/examples/bench_suite.rs`) synthesizes realistic noisy `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl` captures with hundreds of background 200 OK flows and synthetic credentials. All numbers in this README are measured directly from that runner.
 - **Encrypted TLS boundary:** Without TLS MITM termination or SSLKEYLOGFILE decryption, NXA inspects cleartext TLS handshake metadata (`SNI`, `ALPN`, negotiated TLS version, cipher suite, and unencrypted `Alert` records) and TCP transport faults (`SYN` timeout, `RST`, zero-window stall), not encrypted HTTP payloads inside TLS tunnels. For full HTTPS payload inspection, capture a browser `.har` or use a local proxy.
 - **Token accounting:** Token counts are estimated consistently as `bytes / 4` across both raw captures and NXA outputs.
 
@@ -155,7 +157,7 @@ flowchart LR
 
 ---
 
-## Benchmark: 16 Targets
+## Benchmark: 20 Targets
 
 Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
 
@@ -176,10 +178,14 @@ Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
 | 13 | `ws_policy_close_pcap` | PCAP | 0.04 ms | 73 | 116 | — | OK |
 | 14 | `tls_unknown_ca_pcapng` | PCAPNG | 0.03 ms | 36 | 110 | — | OK |
 | 15 | `grpc_unavailable_har` | HAR | 0.61 ms | 31,064 | 107 | **99.7%** | OK |
-| 16 | `silent_success_false` | HAR | 0.66 ms | 33,126 | 132 | **99.6%** | OK |
-| **Total** | **16 Scenarios** | **HAR/PCAP/NG** | **~0.5 ms avg** | **316,824** | **1,907** | **99.40%** | **16/16** |
+| 16 | `silent_success_false` | HAR | 1.09 ms | 33,126 | 132 | **99.6%** | OK |
+| 17 | `sse_llm_midstream_err` | JSONL | 0.23 ms | 5,142 | 209 | **95.9%** | OK |
+| 18 | `rate_limit_retry_storm` | HAR.GZ | 0.94 ms | 653 | 131 | **79.9%** | OK |
+| 19 | `cookie_secure_over_http` | HAR | 0.97 ms | 24,822 | 125 | **99.5%** | OK |
+| 20 | `happy_eyeballs_v6_stall` | HAR | 0.84 ms | 24,973 | 198 | **99.2%** | OK |
+| **Total** | **20 Scenarios** | **HAR/GZ/PCAP/NG/JSONL** | **~0.7 ms avg** | **372,414** | **2,570** | **99.31%** | **20/20** |
 
-> **Vault Audit:** `0` raw synthetic secrets leaked across all 16 scenarios.
+> **Vault Audit:** `0` raw synthetic secrets leaked across all 20 scenarios.
 
 ---
 

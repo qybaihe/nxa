@@ -1,0 +1,20 @@
+{
+  "name": "nxa",
+  "owner": {
+    "name": "qybaihe",
+    "url": "https://github.com/qybaihe"
+  },
+  "metadata": {
+    "description": "Network X-ray Anything — Headless network forensics, 12 causal root-cause detectors, and Zero-Leak Secret Vault for AI coding agents",
+    "version": "1.0.0"
+  },
+  "plugins": [
+    {
+      "name": "nxa",
+      "source": "./",
+      "description": "Headless network forensics & API root-cause engine (critique, query, diff, draw) over HAR, PCAP, PCAPNG, JSONL, and .gz captures.",
+      "version": "1.0.0",
+      "license": "MIT"
+    }
+  ]
+}

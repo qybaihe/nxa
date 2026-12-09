@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NXA — Network X-ray Anything | Live WASM Playground</title>
+  <meta name="description" content="Pure-Rust headless network forensics & API root-cause engine for AI agents. 12 causal detectors, Zero-Leak Vault, 99.3% token reduction. Runs 100% locally in WebAssembly." />
+  <link rel="icon" href="./logo.png" />
+  <style>
+    :root {
+      --bg: #070b14;
+      --panel: #0d1424;
+      --border: #1e293b;
+      --cyan: #38bdf8;
+      --blue: #2563eb;
+      --violet: #8b5cf6;
+      --green: #34d399;
+      --red: #f87171;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at 20% 0%, #0f1d3a 0%, var(--bg) 55%);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    a { color: var(--cyan); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .container { max-width: 1120px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      border-bottom: 1px solid var(--border); padding-bottom: 18px; margin-bottom: 36px;
+      flex-wrap: wrap; gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 1.2rem; }
+    .brand img { width: 40px; height: 40px; border-radius: 10px; }
+    .nav { display: flex; gap: 18px; font-size: 0.92rem; }
+    .hero { text-align: center; margin-bottom: 36px; }
+    .hero h1 {
+      font-size: clamp(2rem, 4.5vw, 3.1rem); font-weight: 900; letter-spacing: -0.03em;
+      background: linear-gradient(90deg, #38bdf8, #818cf8, #34d399);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      margin-bottom: 12px;
+    }
+    .hero p { color: var(--muted); max-width: 740px; margin: 0 auto 22px; font-size: 1.05rem; }
+    .stats {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px; margin-bottom: 30px;
+    }
+    .stat {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px 16px; text-align: center;
+    }
+    .stat .val { font-size: 1.45rem; font-weight: 800; color: var(--cyan); }
+    .stat .lbl { font-size: 0.8rem; color: var(--muted); }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px;
+      padding: 20px; margin-bottom: 24px;
+    }
+    .card-header {
+      display: flex; justify-content: space-between; align-items: center;
+      flex-wrap: wrap; gap: 10px; margin-bottom: 14px;
+    }
+    .badge {
+      font-size: 0.78rem; padding: 4px 10px; border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14); color: var(--cyan); border: 1px solid rgba(56, 189, 248, 0.35);
+    }
+    .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    button {
+      cursor: pointer; border: 1px solid var(--border); background: #131c31;
+      color: var(--text); padding: 8px 13px; border-radius: 8px; font-size: 0.86rem;
+      transition: all 0.15s ease;
+    }
+    button:hover { border-color: var(--cyan); background: #172542; }
+    button.active { background: var(--blue); border-color: var(--cyan); color: #fff; font-weight: 600; }
+    .dropzone {
+      border: 1.5px dashed #334155; border-radius: 10px; padding: 14px;
+      text-align: center; color: var(--muted); font-size: 0.88rem; margin-bottom: 16px;
+      transition: border-color 0.15s;
+    }
+    .dropzone.dragover { border-color: var(--cyan); color: var(--cyan); background: rgba(56,189,248,0.06); }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .query-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .query-bar input {
+      flex: 1; min-width: 220px; background: #070b14; border: 1px solid var(--border);
+      color: var(--text); padding: 9px 12px; border-radius: 8px; font-family: ui-monospace, monospace;
+    }
+    pre {
+      background: #060911; border: 1px solid var(--border); border-radius: 10px;
+      padding: 16px; overflow-x: auto; font-size: 0.84rem;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #cbd5e1;
+      min-height: 210px; white-space: pre-wrap;
+    }
+    .svg-box {
+      background: #060911; border: 1px solid var(--border); border-radius: 10px;
+      padding: 12px; overflow-x: auto; min-height: 210px;
+    }
+    .install-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px;
+    }
+    .install-box code {
+      display: block; background: #060911; border: 1px solid var(--border);
+      padding: 12px; border-radius: 8px; font-size: 0.82rem; color: var(--green);
+      overflow-x: auto; margin-top: 6px;
+    }
+    footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 40px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <img src="./logo.png" alt="NXA Logo" />
+        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.0.0</span></span>
+      </div>
+      <nav class="nav">
+        <a href="#playground">WASM Playground</a>
+        <a href="#install">Install</a>
+        <a href="https://github.com/qybaihe/nxa">GitHub</a>
+        <a href="https://github.com/qybaihe/nxa/releases">Releases</a>
+      </nav>
+    </header>
+
+    <section class="hero">
+      <h1>Network X-ray Anything</h1>
+      <p>
+        Headless, &lt; 1 MB pure-Rust network forensics &amp; API root-cause engine for AI agents.
+        12 deterministic causal detectors, Zero-Leak Secret Vault, and 99.3% token compression — running 100% locally in your browser via WebAssembly.
+      </p>
+      <div class="stats">
+        <div class="stat"><div class="val">12</div><div class="lbl">Causal Detectors</div></div>
+        <div class="stat"><div class="val">20 / 20</div><div class="lbl">Benchmark Recall</div></div>
+        <div class="stat"><div class="val">99.3%</div><div class="lbl">Token Reduction</div></div>
+        <div class="stat"><div class="val">0 Leaks</div><div class="lbl">Zero-Leak Vault</div></div>
+        <div class="stat"><div class="val">100% Local</div><div class="lbl">0 Bytes Uploaded</div></div>
+      </div>
+    </section>
+
+    <section class="card" id="playground">
+      <div class="card-header">
+        <h2>Interactive In-Browser WASM Playground</h2>
+        <span class="badge" id="wasm-status">Loading nxa_wasm.wasm...</span>
+      </div>
+
+      <div class="presets">
+        <button class="active" data-preset="oauth">OAuth Refresh Race</button>
+        <button data-preset="sse">SSE Mid-Stream LLM Error</button>
+        <button data-preset="cors">CORS Preflight Drop</button>
+        <button data-preset="rate">Rate-Limit Retry Storm</button>
+        <button data-preset="redirect">Cross-Origin 302 Auth Strip</button>
+      </div>
+
+      <div class="dropzone" id="dropzone">
+        Drag &amp; drop any <strong>.har</strong>, <strong>.har.gz</strong>, <strong>.pcap</strong>, <strong>.pcapng</strong>, or <strong>.jsonl</strong> file here — or
+        <label style="color:var(--cyan);cursor:pointer;text-decoration:underline;">
+          choose a file<input type="file" id="file-input" style="display:none" />
+        </label>
+        (analyzed 100% locally in WebAssembly, 0 bytes leave your browser)
+      </div>
+
+      <div class="tabs">
+        <button class="active" data-tab="critique">Causal Critique</button>
+        <button data-tab="query">Nxa-Pipe Query</button>
+        <button data-tab="svg">Waterfall SVG</button>
+      </div>
+
+      <div id="query-controls" style="display:none;">
+        <div class="query-bar">
+          <input id="query-input" value="flows | group_by(route)" />
+          <button id="run-query">Run Query</button>
+          <button class="q-chip" data-q="flows | failed | trace">failed | trace</button>
+          <button class="q-chip" data-q="flows | group_by(route)">group_by(route)</button>
+          <button class="q-chip" data-q="curl(#1)">curl(#1)</button>
+          <button class="q-chip" data-q="secrets">secrets</button>
+        </div>
+      </div>
+
+      <pre id="output-text">Initializing NXA WASM engine...</pre>
+      <div id="output-svg" class="svg-box" style="display:none;"></div>
+    </section>
+
+    <section class="card" id="install">
+      <h2 style="margin-bottom:14px;">Install NXA CLI &amp; MCP Server</h2>
+      <div class="install-grid">
+        <div class="install-box">
+          <strong>macOS / Linux (1-line installer)</strong>
+          <code>curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh</code>
+        </div>
+        <div class="install-box">
+          <strong>Claude Code / Cursor / Codex MCP Setup</strong>
+          <code>nxa setup --client claude</code>
+        </div>
+        <div class="install-box">
+          <strong>Claude Plugin Marketplace</strong>
+          <code>claude plugin marketplace add qybaihe/nxa</code>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      MIT Licensed · Built in Pure Rust by <a href="https://github.com/qybaihe">qybaihe</a> ·
+      <a href="https://github.com/qybaihe/nxa">github.com/qybaihe/nxa</a>
+    </footer>
+  </div>
+
+  <script>
+    const enc = new TextEncoder();
+    const dec = new TextDecoder();
+    let wasm = null;
+    let currentBytes = null;
+    let currentTab = "critique";
+
+    const PRESETS = {
+      oauth: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [
+            {
+              startedDateTime: "2026-12-09T12:00:01.000Z",
+              time: 42,
+              request: { method: "GET", url: "https://api.acme.test/v1/orders", headers: [{ name: "Authorization", value: "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c3ItOGYyYSIsImV4cCI6MTc5NjgxNzU4Nn0.demoSigSecret123" }] },
+              response: { status: 401, statusText: "Unauthorized", headers: [], content: { size: 25, text: '{"error":"token_expired"}' } },
+              timings: { wait: 42 }
+            },
+            {
+              startedDateTime: "2026-12-09T12:00:01.050Z",
+              time: 65,
+              request: { method: "POST", url: "https://api.acme.test/oauth/refresh", headers: [] },
+              response: { status: 200, statusText: "OK", headers: [], content: { size: 80, text: '{"access_token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c3ItOGYyYSIsImV4cCI6MTc5NjgyMTIwMH0.freshSigSecret456"}' } },
+              timings: { wait: 65 }
+            }
+          ]
+        }
+      }),
+      sse: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [{
+            startedDateTime: "2026-12-09T12:00:00.000Z",
+            time: 420,
+            request: { method: "POST", url: "https://api.openai.test/v1/chat/completions", headers: [{ name: "Authorization", value: "Bearer sk-live-demo-secret-999" }] },
+            response: { status: 200, statusText: "OK", headers: [{ name: "Content-Type", value: "text/event-stream" }], content: { size: 92, text: 'data: {"delta":"Hello"}\n\nevent: error\ndata: {"error":"context_length_exceeded"}\n\n' } },
+            timings: { wait: 420 }
+          }]
+        }
+      }),
+      cors: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [{
+            startedDateTime: "2026-12-09T12:00:00.000Z",
+            time: 18,
+            request: { method: "OPTIONS", url: "https://api.acme.test/v1/checkout", headers: [{ name: "Origin", value: "https://app.acme.test" }, { name: "Access-Control-Request-Method", value: "POST" }, { name: "Access-Control-Request-Headers", value: "x-trace-id" }] },
+            response: { status: 204, statusText: "No Content", headers: [{ name: "Access-Control-Allow-Origin", value: "https://app.acme.test" }, { name: "Access-Control-Allow-Headers", value: "content-type" }], content: { size: 0 } },
+            timings: { wait: 18 }
+          }]
+        }
+      }),
+      rate: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [0, 25, 50, 75].map((ms) => ({
+            startedDateTime: `2026-12-09T12:00:00.${String(ms).padStart(3, "0")}Z`,
+            time: 14,
+            request: { method: "POST", url: "https://api.stripe.test/v1/charges", headers: [{ name: "Authorization", value: "Bearer sk_live_demo_rate_123" }] },
+            response: { status: 429, statusText: "Too Many Requests", headers: [{ name: "Retry-After", value: "5" }], content: { size: 24, text: '{"error":"rate_limited"}' } },
+            timings: { wait: 14 }
+          }))
+        }
+      }),
+      redirect: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [
+            {
+              startedDateTime: "2026-12-09T12:00:00.000Z",
+              time: 22,
+              request: { method: "GET", url: "https://legacy.acme.test/v1/profile", headers: [{ name: "Authorization", value: "Bearer tok_secret_redirect_999" }] },
+              response: { status: 302, statusText: "Found", headers: [{ name: "Location", value: "https://api.acme.test/v1/profile" }], content: { size: 0 } },
+              timings: { wait: 22 }
+            },
+            {
+              startedDateTime: "2026-12-09T12:00:00.040Z",
+              time: 19,
+              request: { method: "GET", url: "https://api.acme.test/v1/profile", headers: [] },
+              response: { status: 401, statusText: "Unauthorized", headers: [], content: { size: 20, text: '{"error":"no_auth"}' } },
+              timings: { wait: 19 }
+            }
+          ]
+        }
+      })
+    };
+
+    function writeWasmBytes(bytes) {
+      const ptr = wasm.nxa_alloc(bytes.length);
+      new Uint8Array(wasm.memory.buffer, ptr, bytes.length).set(bytes);
+      return [ptr, bytes.length];
+    }
+
+    function readWasmResult() {
+      const ptr = wasm.nxa_result_ptr();
+      const len = wasm.nxa_result_len();
+      return dec.decode(new Uint8Array(wasm.memory.buffer, ptr, len));
+    }
+
+    function render() {
+      if (!wasm || !currentBytes) return;
+      const t0 = performance.now();
+      const [ptr, len] = writeWasmBytes(currentBytes);
+      const outText = document.getElementById("output-text");
+      const outSvg = document.getElementById("output-svg");
+      document.getElementById("query-controls").style.display = currentTab === "query" ? "block" : "none";
+
+      if (currentTab === "critique") {
+        wasm.nxa_critique(ptr, len);
+        const res = readWasmResult();
+        outText.style.display = "block";
+        outSvg.style.display = "none";
+        outText.textContent = `${res}\n(Analyzed locally in ${(performance.now() - t0).toFixed(2)} ms via nxa_wasm.wasm)`;
+      } else if (currentTab === "query") {
+        const q = document.getElementById("query-input").value || "stats";
+        const [qPtr, qLen] = writeWasmBytes(enc.encode(q));
+        wasm.nxa_query(ptr, len, qPtr, qLen);
+        const res = readWasmResult();
+        outText.style.display = "block";
+        outSvg.style.display = "none";
+        outText.textContent = res;
+      } else if (currentTab === "svg") {
+        wasm.nxa_draw_svg(ptr, len);
+        const svg = readWasmResult();
+        outText.style.display = "none";
+        outSvg.style.display = "block";
+        outSvg.innerHTML = svg;
+      }
+    }
+
+    async function init() {
+      const status = document.getElementById("wasm-status");
+      try {
+        const resp = await fetch("./nxa_wasm.wasm");
+        const buf = await resp.arrayBuffer();
+        const mod = await WebAssembly.instantiate(buf, {});
+        wasm = mod.instance.exports;
+        const vPtr = wasm.nxa_version_ptr();
+        const vLen = wasm.nxa_version_len();
+        const ver = dec.decode(new Uint8Array(wasm.memory.buffer, vPtr, vLen));
+        status.textContent = `WASM Ready · nxa v${ver} (${(buf.byteLength / 1024).toFixed(0)} KB)`;
+        currentBytes = enc.encode(PRESETS.oauth);
+        render();
+      } catch (e) {
+        status.textContent = "WASM load error";
+        document.getElementById("output-text").textContent = "Failed to load nxa_wasm.wasm: " + e;
+      }
+    }
+
+    document.querySelectorAll("[data-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentBytes = enc.encode(PRESETS[btn.dataset.preset]);
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-tab]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        currentTab = btn.dataset.tab;
+        render();
+      });
+    });
+
+    document.getElementById("run-query").addEventListener("click", render);
+    document.getElementById("query-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") render();
+    });
+    document.querySelectorAll(".q-chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        document.getElementById("query-input").value = chip.dataset.q;
+        render();
+      });
+    });
+
+    const dz = document.getElementById("dropzone");
+    const fi = document.getElementById("file-input");
+    async function loadFile(file) {
+      currentBytes = new Uint8Array(await file.arrayBuffer());
+      document.querySelectorAll("[data-preset]").forEach((b) => b.classList.remove("active"));
+      render();
+    }
+    fi.addEventListener("change", () => fi.files[0] && loadFile(fi.files[0]));
+    dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+    dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+    dz.addEventListener("drop", (e) => {
+      e.preventDefault(); dz.classList.remove("dragover");
+      if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+    });
+
+    init();
+  </script>
+</body>
+</html>

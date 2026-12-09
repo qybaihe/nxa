@@ -6,6 +6,7 @@ pub enum CaptureFormat {
     Har,
     Pcap,
     Pcapng,
+    Jsonl,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -242,6 +243,10 @@ pub enum AnomalyKind {
     TransportTlsDnsFault,
     PayloadTruncationOrCorruption,
     TailLatencyBottleneck,
+    SseStreamMidFlightFault,
+    RateLimitRetryStorm,
+    CookiePolicyRejection,
+    HappyEyeballsIpv6FallbackStall,
 }
 
 impl AnomalyKind {
@@ -255,22 +260,35 @@ impl AnomalyKind {
             Self::TransportTlsDnsFault => "TRANSPORT_TLS_DNS_FAULT",
             Self::PayloadTruncationOrCorruption => "PAYLOAD_TRUNCATION_OR_CORRUPTION",
             Self::TailLatencyBottleneck => "TAIL_LATENCY_BOTTLENECK",
+            Self::SseStreamMidFlightFault => "SSE_STREAM_MID_FLIGHT_FAULT",
+            Self::RateLimitRetryStorm => "RATE_LIMIT_RETRY_STORM",
+            Self::CookiePolicyRejection => "COOKIE_POLICY_REJECTION",
+            Self::HappyEyeballsIpv6FallbackStall => "HAPPY_EYEBALLS_IPV6_FALLBACK_STALL",
         }
     }
 
     pub fn matches_focus(&self, focus: CritiqueFocus) -> bool {
         match focus {
             CritiqueFocus::All => true,
-            CritiqueFocus::Auth => matches!(self, Self::AuthRefreshRace | Self::RedirectAuthStrip),
+            CritiqueFocus::Auth => matches!(
+                self,
+                Self::AuthRefreshRace | Self::RedirectAuthStrip | Self::CookiePolicyRejection
+            ),
             CritiqueFocus::Cors => matches!(self, Self::CorsPreflightFailure),
-            CritiqueFocus::Latency => {
-                matches!(self, Self::NPlusOneWaterfall | Self::TailLatencyBottleneck)
-            }
+            CritiqueFocus::Latency => matches!(
+                self,
+                Self::NPlusOneWaterfall
+                    | Self::TailLatencyBottleneck
+                    | Self::RateLimitRetryStorm
+                    | Self::HappyEyeballsIpv6FallbackStall
+            ),
             CritiqueFocus::Transport => matches!(
                 self,
                 Self::TransportTlsDnsFault
                     | Self::PayloadTruncationOrCorruption
                     | Self::SilentHttp200Fault
+                    | Self::SseStreamMidFlightFault
+                    | Self::HappyEyeballsIpv6FallbackStall
             ),
         }
     }

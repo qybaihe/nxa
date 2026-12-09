@@ -3,6 +3,7 @@ pub mod diff;
 pub mod error;
 pub mod ingest;
 pub mod model;
+pub mod sanitize;
 pub mod svg;
 pub mod vault;
 
@@ -15,5 +16,6 @@ pub use model::{
     Header, PayloadFault, Severity, TimingPhases, TlsHandshake, TransportFault, VaultEntry,
     VaultSummary,
 };
+pub use sanitize::export_sanitized_har;
 pub use svg::render_waterfall_svg;
 pub use vault::SecretVault;

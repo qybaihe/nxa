@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "nxa": {
+      "command": "nxa",
+      "args": ["mcp"]
+    }
+  }
+}

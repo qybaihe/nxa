@@ -1,9 +1,11 @@
-//! 12-scenario deterministic benchmark suite for nxa.
+//! 20-scenario deterministic benchmark suite for nxa.
 //! Run with: `cargo run --release -p nxa-cli --example bench_suite`
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use etherparse::PacketBuilder;
+use flate2::write::GzEncoder;
+use flate2::Compression;
 use nxa_core::{
     critique, format_critique, parse_capture, render_waterfall_svg, AnomalyKind, CritiqueFocus,
 };
@@ -15,6 +17,7 @@ use pcap_file::DataLink;
 use serde_json::{json, Value};
 use std::borrow::Cow;
 use std::fs;
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 struct Scenario {
@@ -516,7 +519,155 @@ fn build_scenarios() -> Vec<Scenario> {
             format: "HAR",
             expected: AnomalyKind::SilentHttp200Fault,
             bytes: wrap_har(entries),
-            planted_secrets: vec![valid_jwt, api_key.into()],
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 17. SSE_STREAM_MID_FLIGHT_FAULT (JSONL)
+    {
+        let mut lines = Vec::new();
+        for i in 0..80 {
+            lines.push(format!(
+                r#"{{"started_ms":{},"duration_ms":18,"method":"GET","url":"https://api.llm.test/v1/health/{}","status":200,"req_headers":{{"Authorization":"Bearer {}"}}}}"#,
+                i * 10,
+                i,
+                valid_jwt
+            ));
+        }
+        lines.push(format!(
+            r#"{{"started_ms":900,"duration_ms":420,"method":"POST","url":"https://api.llm.test/v1/chat/completions","status":200,"req_headers":{{"Authorization":"Bearer {}"}},"res_headers":{{"Content-Type":"text/event-stream"}},"res_body":"data: {{\"delta\":\"hello\"}}\n\nevent: error\ndata: {{\"error\":\"context_length_exceeded\"}}\n\n"}}"#,
+            api_key
+        ));
+        scenarios.push(Scenario {
+            name: "17_sse_llm_midstream_err",
+            format: "JSONL",
+            expected: AnomalyKind::SseStreamMidFlightFault,
+            bytes: lines.join("\n").into_bytes(),
+            planted_secrets: vec![valid_jwt.clone(), api_key.to_string()],
+        });
+    }
+
+    // 18. RATE_LIMIT_RETRY_STORM (HAR.GZ)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        for k in 0..4 {
+            entries.push(json!({
+                "startedDateTime": format_ts(base_sec, 1000 + k * 25),
+                "time": 12.0,
+                "request": {
+                    "method": "POST",
+                    "url": "https://api.stripe.test/v1/charges",
+                    "httpVersion": "HTTP/2.0",
+                    "headers": [{"name": "Authorization", "value": format!("Bearer {api_key}")}],
+                    "bodySize": 0
+                },
+                "response": {
+                    "status": 429,
+                    "statusText": "Too Many Requests",
+                    "headers": [{"name": "Retry-After", "value": "5"}],
+                    "content": {"size": 24, "text": r#"{"error":"rate_limited"}"#},
+                    "bodySize": 24
+                },
+                "timings": {"wait": 12}
+            }));
+        }
+        let raw = wrap_har(entries);
+        let mut enc = GzEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(&raw).unwrap();
+        let gz = enc.finish().unwrap();
+        scenarios.push(Scenario {
+            name: "18_rate_limit_retry_storm",
+            format: "HAR.GZ",
+            expected: AnomalyKind::RateLimitRetryStorm,
+            bytes: gz,
+            planted_secrets: vec![valid_jwt.clone(), api_key.to_string()],
+        });
+    }
+
+    // 19. COOKIE_POLICY_REJECTION (HAR)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1200),
+            "time": 22.0,
+            "request": {
+                "method": "POST",
+                "url": "http://dev.example.test/auth/login",
+                "httpVersion": "HTTP/1.1",
+                "headers": [],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Set-Cookie", "value": format!("sid={session_cookie}; Path=/; HttpOnly; Secure")}],
+                "content": {"size": 11, "text": r#"{"ok":true}"#},
+                "bodySize": 11
+            },
+            "timings": {"wait": 22}
+        }));
+        scenarios.push(Scenario {
+            name: "19_cookie_secure_over_http",
+            format: "HAR",
+            expected: AnomalyKind::CookiePolicyRejection,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![
+                valid_jwt.clone(),
+                api_key.to_string(),
+                session_cookie.to_string(),
+            ],
+        });
+    }
+
+    // 20. HAPPY_EYEBALLS_IPV6_FALLBACK_STALL (HAR)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1400),
+            "time": 680.0,
+            "serverIPAddress": "2001:db8::443",
+            "request": {
+                "method": "GET",
+                "url": "https://edge.example.test/v1/feed",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 0,
+                "statusText": "",
+                "headers": [],
+                "content": {"size": 0},
+                "bodySize": 0
+            },
+            "timings": {"connect": 680}
+        }));
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 2100),
+            "time": 24.0,
+            "serverIPAddress": "203.0.113.80",
+            "request": {
+                "method": "GET",
+                "url": "https://edge.example.test/v1/feed",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 11, "text": r#"{"ok":true}"#},
+                "bodySize": 11
+            },
+            "timings": {"wait": 24}
+        }));
+        scenarios.push(Scenario {
+            name: "20_happy_eyeballs_v6_stall",
+            format: "HAR",
+            expected: AnomalyKind::HappyEyeballsIpv6FallbackStall,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt, api_key.to_string()],
         });
     }
 
@@ -879,6 +1030,6 @@ fn main() {
         overall_red
     );
 
-    assert_eq!(passed, scenarios.len(), "Expected 12/12 recall");
+    assert_eq!(passed, scenarios.len(), "Expected 20/20 recall");
     assert_eq!(leaked, 0, "Expected 0 leaked secrets");
 }

@@ -21,4 +21,5 @@ httparse.workspace = true
 [dev-dependencies]
 base64.workspace = true
 etherparse.workspace = true
+flate2.workspace = true
 pcap-file.workspace = true

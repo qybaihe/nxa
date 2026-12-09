@@ -1,0 +1,95 @@
+<div align="center">
+
+[English](../../README.md) · [简体中文](README_zh.md) · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Türkçe](README_tr.md) · [Русский](README_ru.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Українська](README_uk.md) · [Polski](README_pl.md) · [Português (Brasil)](README_pt-BR.md) · [العربية](README_ar.md) · **فارسی** · [Bahasa Indonesia](README_id.md) · [Italiano](README_it.md) · [Ελληνικά](README_el.md) · [മലയാളം](README_ml.md) · [Roman Urdu](README_ur-Latn.md) · [Română](README_ro.md)
+
+<br />
+
+<img src="../assets/logo.png" alt="NXA Logo" width="88" />
+
+# NXA: Network X-ray Anything
+
+### **ضبط ← گاوصندوق ← عیب‌یابی. پایان سیل بسته‌های شبکه در کانتکست.**
+
+موتور تحلیل شبکه و ریشه‌یابی خطای API به زبان Rust خالص (۷۵۳ کیلوبایت، بدون وابستگی C) ویژه ایجنت‌های هوش مصنوعی. پشتیبانی از .har، .har.gz، .pcap، .pcapng و .jsonl با ۱۲ تشخیص‌دهنده قطعی، ۰ نشت کلید محرمانه و کاهش ۹۹.۳۱٪ توکن (۳۷۲,۴۱۴ ← ۲,۵۷۰) در ۲۰/۲۰ بنچمارک.
+
+[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+
+**[🌐 وب‌سایت رسمی و محیط آزمایشی زنده WASM](https://qybaihe.github.io/nxa/)**
+
+<img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
+
+</div>
+
+---
+
+<div dir="rtl">
+
+## شروع سریع
+
+<div dir="ltr">
+
+```sh
+# Install NXA v1.0.0 (753 KB pure-Rust binary)
+curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
+
+# 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
+nxa critique trace.har.gz
+
+# Nxa-Pipe aggregation & secret-safe curl reproduction
+nxa query 'flows | group_by(route)' trace.har
+nxa curl 3 trace.har
+
+# Export 100% zero-leak sanitized .har for GitHub Issues / PRs
+nxa sanitize trace.har --out clean.har
+
+# Configure MCP for Claude Code / Cursor / Codex / Windsurf / VS Code
+nxa setup --client claude
+claude plugin marketplace add qybaihe/nxa
+```
+</div>
+
+
+## ۱۲ تشخیص‌دهنده ریشه‌ای
+
+1. `AUTH_REFRESH_RACE` — Stale/expired JWT race vs concurrent `/refresh`
+2. `REDIRECT_AUTH_STRIP` — Cross-origin `301/302/307/308` stripping `Authorization`
+3. `CORS_PREFLIGHT_FAILURE` — Missing/mismatched `ACAO` / `ACAH` on `OPTIONS`
+4. `SILENT_HTTP200_FAULT` — GraphQL `errors[]`, `success:false`, gRPC non-zero, WS abnormal close
+5. `N_PLUS_ONE_WATERFALL` — Sequential parameterized API waterfalls
+6. `TRANSPORT_TLS_DNS_FAULT` — DNS `NXDOMAIN`/`SERVFAIL`, TCP SYN timeout/RST, TLS alerts
+7. `PAYLOAD_TRUNCATION_OR_CORRUPTION` — Truncated `Content-Length`, malformed chunked/gzip
+8. `TAIL_LATENCY_BOTTLENECK` — Dominant timing phase outlier isolation
+9. `SSE_STREAM_MID_FLIGHT_FAULT` — HTTP 200 `text/event-stream` mid-flight LLM/MCP errors & unclosed JSON
+10. `RATE_LIMIT_RETRY_STORM` — `429`/`503` retries violating `Retry-After` or hammering `<100ms`
+11. `COOKIE_POLICY_REJECTION` — `Secure` over `http://`, `SameSite=None` without `Secure`, expired `Max-Age=0`, `Domain`/`Path` mismatch
+12. `HAPPY_EYEBALLS_IPV6_FALLBACK_STALL` — IPv6 `AAAA` SYN timeout before IPv4 fallback
+
+## نتایج بنچمارک ۲۰ سناریو
+
+| Metric | Measured Result (`v1.0.0`) |
+| --- | --- |
+| Deterministic Recall | **20 / 20 (100%)** |
+| Token Compression | **372,414 → 2,570 tokens (`99.31%` reduction)** |
+| Raw Secrets Leaked | **`0` plaintext survivors** |
+| Release Binary Size | **`753 KB` stripped pure Rust** |
+
+## تنظیم ایجنت و MCP
+
+<div dir="ltr">
+
+```json
+{
+  "mcpServers": {
+    "nxa": {
+      "command": "nxa",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+</div>
+
+
+Full English documentation: [README.md](../../README.md) · License: [MIT](../../LICENSE)
+
+</div>

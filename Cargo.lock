@@ -164,10 +164,11 @@ dependencies = [
 
 [[package]]
 name = "nxa-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "etherparse",
+ "flate2",
  "httparse",
  "nxa-core",
  "nxa-lang",
@@ -180,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "nxa-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64",
  "etherparse",
@@ -195,7 +196,7 @@ dependencies = [
 
 [[package]]
 name = "nxa-lang"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nxa-core",
  "serde",
@@ -205,7 +206,7 @@ dependencies = [
 
 [[package]]
 name = "nxa-mcp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nxa-core",
  "nxa-lang",
@@ -216,7 +217,7 @@ dependencies = [
 
 [[package]]
 name = "nxa-wasm"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "nxa-core",
  "nxa-lang",
