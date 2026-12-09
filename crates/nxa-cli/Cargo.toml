@@ -1,0 +1,24 @@
+[package]
+name = "nxa-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "CLI binary for nxa (Network X-ray Anything)"
+
+[[bin]]
+name = "nxa"
+path = "src/main.rs"
+
+[dependencies]
+nxa-core.workspace = true
+nxa-lang.workspace = true
+nxa-mcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+httparse.workspace = true
+
+[dev-dependencies]
+base64.workspace = true
+etherparse.workspace = true
+pcap-file.workspace = true

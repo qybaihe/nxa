@@ -1,0 +1,17 @@
+[package]
+name = "nxa-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Zero-tokio synchronous stdio JSON-RPC 2.0 MCP server for nxa"
+
+[[bin]]
+name = "nxa-mcp"
+path = "src/main.rs"
+
+[dependencies]
+nxa-core.workspace = true
+nxa-lang.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

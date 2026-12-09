@@ -1,0 +1,12 @@
+[package]
+name = "nxa-lang"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Declarative Nxa-Pipe query micro-language parser and evaluator"
+
+[dependencies]
+nxa-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

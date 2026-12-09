@@ -1,0 +1,30 @@
+{
+  "name": "nxa-mcp",
+  "version": "0.1.0",
+  "description": "Network X-ray Anything — < 2 MB pure-Rust headless network forensics & API root-cause engine for AI agents",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "nxa": "./bin/nxa.mjs",
+    "nxa-mcp": "./bin/nxa-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qybaihe/nxa.git"
+  },
+  "keywords": [
+    "mcp",
+    "har",
+    "pcap",
+    "pcapng",
+    "network",
+    "forensics",
+    "wireshark",
+    "ai-agents"
+  ]
+}

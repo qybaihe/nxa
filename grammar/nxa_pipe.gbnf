@@ -1,0 +1,17 @@
+root       ::= ws source (ws "|" ws stage)* ws
+source     ::= "flows" | "anomalies" | "dns" | "tls" | "secrets" | "stats" | "inspect(" "#"? digits ")"
+stage      ::= "failed"
+             | "trace"
+             | "status(" cmp-op? digits ")"
+             | "method(" ident ")"
+             | "host(" string ")"
+             | "path(" string ")"
+             | "slow(" number ("ms" | "s")? ")"
+             | "sort(" ("dur_desc" | "time_asc") ")"
+             | ("limit" | "top") "(" digits ")"
+cmp-op     ::= ">=" | "<=" | ">" | "<"
+ident      ::= [A-Za-z_][A-Za-z0-9_-]*
+string     ::= "\"" [^"]* "\"" | "'" [^']* "'"
+digits     ::= [0-9]+
+number     ::= [0-9]+ ("." [0-9]+)?
+ws         ::= [ \t\n\r]*
