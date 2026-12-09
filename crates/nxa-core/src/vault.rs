@@ -17,8 +17,11 @@ const SENSITIVE_HEADERS: &[&str] = &[
 const SENSITIVE_KEYS: &[&str] = &[
     "token",
     "access_token",
+    "accesstoken",
     "refresh_token",
+    "refreshtoken",
     "id_token",
+    "idtoken",
     "api_key",
     "apikey",
     "key",
@@ -29,6 +32,9 @@ const SENSITIVE_KEYS: &[&str] = &[
     "passwd",
     "code",
     "client_secret",
+    "clientsecret",
+    "private_key",
+    "privatekey",
 ];
 
 /// Zero-Leak Semantic Fingerprint Vault.
@@ -201,7 +207,7 @@ impl SecretVault {
         (out.join("&"), tokens)
     }
 
-    /// Scrub a text or JSON body, returning `(scrubbed_body, extracted_tokens)`.
+    /// Scrub a text, JSON, or form-urlencoded body, returning `(scrubbed_body, extracted_tokens)`.
     pub fn scrub_body(&mut self, body: &str, now_sec: i64) -> (String, Vec<String>) {
         let mut tokens = Vec::new();
         if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(body) {
@@ -209,9 +215,60 @@ impl SecretVault {
             let s = serde_json::to_string(&val).unwrap_or_else(|_| body.to_string());
             return (s, tokens);
         }
+        // Handle application/x-www-form-urlencoded bodies
+        if body.contains('=') && !body.contains('\n') && !body.trim_start().starts_with('<') {
+            let (sq, toks) = self.scrub_query(body, now_sec);
+            tokens.extend(toks);
+            let (final_s, pref_toks) = self.scrub_prefixed_secrets(&sq);
+            tokens.extend(pref_toks);
+            return (final_s, tokens);
+        }
         let (scrubbed, jwts) = self.scrub_embedded_jwts(body, now_sec);
         tokens.extend(jwts);
-        (scrubbed, tokens)
+        let (final_s, pref_toks) = self.scrub_prefixed_secrets(&scrubbed);
+        tokens.extend(pref_toks);
+        (final_s, tokens)
+    }
+
+    /// Scrub well-known high-entropy secret prefixes (`sk-`, `sk_`, `ghp_`, `AKIA`) in freeform text.
+    fn scrub_prefixed_secrets(&mut self, text: &str) -> (String, Vec<String>) {
+        let prefixes = ["sk-", "sk_", "ghp_", "AKIA"];
+        if !prefixes.iter().any(|p| text.contains(p)) {
+            return (text.to_string(), Vec::new());
+        }
+        let mut tokens = Vec::new();
+        let mut out = String::with_capacity(text.len());
+        let bytes = text.as_bytes();
+        let mut i = 0;
+        while i < bytes.len() {
+            let matched_prefix = prefixes.iter().find(|p| text[i..].starts_with(*p));
+            if let Some(pref) = matched_prefix {
+                let start = i;
+                let mut end = i + pref.len();
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric()
+                        || bytes[end] == b'_'
+                        || bytes[end] == b'-')
+                {
+                    end += 1;
+                }
+                if end - start >= 12 {
+                    let raw = &text[start..end];
+                    let fp = self.fingerprint_secret("token", raw);
+                    tokens.push(fp.clone());
+                    out.push_str(&fp);
+                    i = end;
+                    continue;
+                }
+            }
+            if let Some(ch) = text[i..].chars().next() {
+                out.push(ch);
+                i += ch.len_utf8();
+            } else {
+                break;
+            }
+        }
+        (out, tokens)
     }
 
     fn scrub_json_value(
@@ -249,10 +306,12 @@ impl SecretVault {
                     let fp = self.fingerprint_jwt(s, now_sec);
                     tokens.push(fp.clone());
                     *s = fp;
-                } else if s.contains("eyJ") {
+                } else {
                     let (scrubbed, jwts) = self.scrub_embedded_jwts(s, now_sec);
                     tokens.extend(jwts);
-                    *s = scrubbed;
+                    let (final_s, pref_toks) = self.scrub_prefixed_secrets(&scrubbed);
+                    tokens.extend(pref_toks);
+                    *s = final_s;
                 }
             }
             _ => {}

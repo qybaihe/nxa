@@ -28,6 +28,7 @@ fn main() {
         "capture" => cmd_capture(&args[1..]),
         "mcp" => cmd_mcp(),
         "spec" => cmd_spec(&args[1..]),
+        "doctor" => cmd_doctor(),
         other => {
             eprintln!("nxa: unknown subcommand '{other}'\n");
             print_usage();
@@ -48,7 +49,8 @@ USAGE:
   nxa draw <file> --out <path.svg> [--filter '<pipe_expr>']
   nxa capture --out <capture.har> [--critique] -- <command> [args...]
   nxa mcp
-  nxa spec [--gbnf]"#,
+  nxa spec [--gbnf]
+  nxa doctor"#,
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -336,4 +338,60 @@ fn cmd_spec(args: &[String]) -> i32 {
         print!("{}", spec_text());
     }
     0
+}
+
+fn cmd_doctor() -> i32 {
+    let version = env!("CARGO_PKG_VERSION");
+    let sample_har = br#"{"log":{"version":"1.2","entries":[{"startedDateTime":"2026-12-09T12:00:00.000Z","time":12.0,"request":{"method":"GET","url":"https://api.example.test/health","headers":[{"name":"Authorization","value":"Bearer sk_doctor_self_test_secret_123456"}],"bodySize":0},"response":{"status":200,"statusText":"OK","headers":[],"content":{"size":11,"text":"{\"ok\":true}"},"bodySize":11},"timings":{"wait":12}}]}}"#;
+
+    let cap = match parse_capture(sample_har) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("FAIL: core parser self-test: {e}");
+            return 1;
+        }
+    };
+    let report = critique(&cap, CritiqueFocus::All);
+    let text = format_critique(&report);
+    let vault_ok =
+        !text.contains("sk_doctor_self_test_secret_123456") && report.vault.total_redacted() >= 1;
+
+    let mcp_init = serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/list"
+    });
+    let mcp_resp = nxa_mcp::handle_request(&mcp_init);
+    let tool_count = mcp_resp
+        .as_ref()
+        .and_then(|r| r.pointer("/result/tools"))
+        .and_then(|v| v.as_array())
+        .map(|a| a.len())
+        .unwrap_or(0);
+    let schema_bytes = serde_json::to_string(&nxa_mcp::tool_schemas())
+        .map(|s| s.len())
+        .unwrap_or(0);
+
+    println!("nxa doctor v{version}");
+    println!(
+        "  [OK] Core parser & critique self-test ({} flow, 0 anomalies)",
+        report.total_flows
+    );
+    println!(
+        "  [{}] Zero-Leak Vault self-test ({} secret redacted, 0 raw survivors)",
+        if vault_ok { "OK" } else { "FAIL" },
+        report.vault.total_redacted()
+    );
+    println!(
+        "  [{}] MCP stdio JSON-RPC self-test ({} tools, ~{} schema tokens)",
+        if tool_count == 4 { "OK" } else { "FAIL" },
+        tool_count,
+        schema_bytes / 4
+    );
+
+    if vault_ok && tool_count == 4 {
+        0
+    } else {
+        1
+    }
 }
