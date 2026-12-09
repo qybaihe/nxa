@@ -1,0 +1,15 @@
+[package]
+name = "nxa-wasm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "WASM bindings for nxa-core and nxa-lang"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+nxa-core.workspace = true
+nxa-lang.workspace = true
+serde.workspace = true
+serde_json.workspace = true

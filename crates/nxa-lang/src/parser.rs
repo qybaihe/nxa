@@ -1,0 +1,194 @@
+use nxa_core::{NxaError, Result};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Source {
+    Flows,
+    Anomalies,
+    Dns,
+    Tls,
+    Secrets,
+    Stats,
+    Inspect(usize),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    Ge,
+    Le,
+    Gt,
+    Lt,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SortKey {
+    DurDesc,
+    TimeAsc,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stage {
+    Failed,
+    Status(CmpOp, u16),
+    Method(String),
+    Host(String),
+    Path(String),
+    Slow(f64),
+    Trace,
+    Sort(SortKey),
+    Limit(usize),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pipeline {
+    pub source: Source,
+    pub stages: Vec<Stage>,
+}
+
+pub fn parse_pipeline(input: &str) -> Result<Pipeline> {
+    let parts: Vec<&str> = input
+        .split('|')
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if parts.is_empty() {
+        return Err(NxaError::InvalidQuery("empty query".to_string()));
+    }
+
+    let source = parse_source(parts[0])?;
+    let mut stages = Vec::new();
+    for p in &parts[1..] {
+        stages.push(parse_stage(p)?);
+    }
+    Ok(Pipeline { source, stages })
+}
+
+fn parse_source(s: &str) -> Result<Source> {
+    let lower = s.to_ascii_lowercase();
+    match lower.as_str() {
+        "flows" => Ok(Source::Flows),
+        "anomalies" => Ok(Source::Anomalies),
+        "dns" => Ok(Source::Dns),
+        "tls" => Ok(Source::Tls),
+        "secrets" => Ok(Source::Secrets),
+        "stats" => Ok(Source::Stats),
+        _ => {
+            if let Some(inner) = strip_call(s, "inspect") {
+                let id_str = inner.trim().trim_start_matches('#');
+                let id = id_str
+                    .parse::<usize>()
+                    .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{s}'")))?;
+                Ok(Source::Inspect(id))
+            } else {
+                Err(NxaError::InvalidQuery(format!("unknown source '{s}'")))
+            }
+        }
+    }
+}
+
+fn parse_stage(s: &str) -> Result<Stage> {
+    let lower = s.to_ascii_lowercase();
+    if lower == "failed" {
+        return Ok(Stage::Failed);
+    }
+    if lower == "trace" {
+        return Ok(Stage::Trace);
+    }
+    if let Some(inner) = strip_call(s, "status") {
+        let t = inner.trim();
+        let (op, num_str) = if let Some(r) = t.strip_prefix(">=") {
+            (CmpOp::Ge, r)
+        } else if let Some(r) = t.strip_prefix("<=") {
+            (CmpOp::Le, r)
+        } else if let Some(r) = t.strip_prefix('>') {
+            (CmpOp::Gt, r)
+        } else if let Some(r) = t.strip_prefix('<') {
+            (CmpOp::Lt, r)
+        } else {
+            (CmpOp::Eq, t)
+        };
+        let code = num_str
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| NxaError::InvalidQuery(format!("invalid status '{t}'")))?;
+        return Ok(Stage::Status(op, code));
+    }
+    if let Some(inner) = strip_call(s, "method") {
+        return Ok(Stage::Method(unquote(inner).to_ascii_uppercase()));
+    }
+    if let Some(inner) = strip_call(s, "host") {
+        return Ok(Stage::Host(unquote(inner)));
+    }
+    if let Some(inner) = strip_call(s, "path") {
+        return Ok(Stage::Path(unquote(inner)));
+    }
+    if let Some(inner) = strip_call(s, "slow") {
+        let t = inner.trim().to_ascii_lowercase();
+        let ms = if let Some(ms_str) = t.strip_suffix("ms") {
+            ms_str.trim().parse::<f64>()
+        } else if let Some(s_str) = t.strip_suffix('s') {
+            s_str.trim().parse::<f64>().map(|v| v * 1000.0)
+        } else {
+            t.parse::<f64>()
+        }
+        .map_err(|_| NxaError::InvalidQuery(format!("invalid duration in '{s}'")))?;
+        return Ok(Stage::Slow(ms));
+    }
+    if let Some(inner) = strip_call(s, "sort") {
+        return match inner.trim().to_ascii_lowercase().as_str() {
+            "dur_desc" => Ok(Stage::Sort(SortKey::DurDesc)),
+            "time_asc" => Ok(Stage::Sort(SortKey::TimeAsc)),
+            other => Err(NxaError::InvalidQuery(format!(
+                "unknown sort key '{other}'"
+            ))),
+        };
+    }
+    if let Some(inner) = strip_call(s, "limit").or_else(|| strip_call(s, "top")) {
+        let n = inner
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| NxaError::InvalidQuery(format!("invalid limit in '{s}'")))?;
+        return Ok(Stage::Limit(n));
+    }
+    Err(NxaError::InvalidQuery(format!("unknown stage '{s}'")))
+}
+
+fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
+    let trimmed = s.trim();
+    if trimmed.len() < name.len() + 2 {
+        return None;
+    }
+    if !trimmed[..name.len()].eq_ignore_ascii_case(name) {
+        return None;
+    }
+    let rest = trimmed[name.len()..].trim();
+    if rest.starts_with('(') && rest.ends_with(')') {
+        Some(&rest[1..rest.len() - 1])
+    } else {
+        None
+    }
+}
+
+fn unquote(s: &str) -> String {
+    let t = s.trim();
+    if (t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')) {
+        t[1..t.len() - 1].to_string()
+    } else {
+        t.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_complex_pipeline() {
+        let p = parse_pipeline(
+            r#"flows | failed | host("api.") | slow(200ms) | trace | sort(dur_desc) | top(5)"#,
+        )
+        .unwrap();
+        assert_eq!(p.source, Source::Flows);
+        assert_eq!(p.stages.len(), 6);
+    }
+}

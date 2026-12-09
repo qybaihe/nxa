@@ -1,0 +1,720 @@
+//! 12-scenario deterministic benchmark suite for nxa.
+//! Run with: `cargo run --release -p nxa-cli --example bench_suite`
+
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use etherparse::PacketBuilder;
+use nxa_core::{
+    critique, format_critique, parse_capture, render_waterfall_svg, AnomalyKind, CritiqueFocus,
+};
+use pcap_file::pcap::{PcapHeader, PcapPacket, PcapWriter};
+use pcap_file::pcapng::blocks::enhanced_packet::EnhancedPacketBlock;
+use pcap_file::pcapng::blocks::interface_description::InterfaceDescriptionBlock;
+use pcap_file::pcapng::PcapNgWriter;
+use pcap_file::DataLink;
+use serde_json::{json, Value};
+use std::borrow::Cow;
+use std::fs;
+use std::time::{Duration, Instant};
+
+struct Scenario {
+    name: &'static str,
+    format: &'static str,
+    expected: AnomalyKind,
+    bytes: Vec<u8>,
+    planted_secrets: Vec<String>,
+}
+
+fn synth_jwt(sub: &str, exp: i64) -> String {
+    let h = URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","typ":"JWT"}"#);
+    let p = URL_SAFE_NO_PAD.encode(format!(r#"{{"sub":"{sub}","exp":{exp}}}"#));
+    format!("{h}.{p}.synthSig998877665544")
+}
+
+fn noisy_har_entries(count: usize, base_sec: i64, jwt: &str, api_key: &str) -> Vec<Value> {
+    let mut entries = Vec::with_capacity(count);
+    for i in 0..count {
+        let ms = i * 4;
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, ms as u64),
+            "time": 28.0 + (i % 15) as f64,
+            "request": {
+                "method": "GET",
+                "url": format!("https://cdn.example.test/assets/chunk-{i}.js?v=1"),
+                "httpVersion": "HTTP/2.0",
+                "headers": [
+                    {"name": "Authorization", "value": format!("Bearer {jwt}")},
+                    {"name": "X-Api-Key", "value": api_key},
+                    {"name": "Accept", "value": "*/*"}
+                ],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "httpVersion": "HTTP/2.0",
+                "headers": [
+                    {"name": "Content-Type", "value": "application/javascript"},
+                    {"name": "Cache-Control", "value": "public, max-age=31536000"}
+                ],
+                "content": {
+                    "size": 1200,
+                    "text": format!("/* synthetic bundle chunk {i} */ console.log('ok-{i}');")
+                },
+                "bodySize": 1200
+            },
+            "timings": { "blocked": 1, "dns": 0, "connect": 0, "ssl": 0, "send": 1, "wait": 20, "receive": 6 }
+        }));
+    }
+    entries
+}
+
+fn wrap_har(entries: Vec<Value>) -> Vec<u8> {
+    serde_json::to_vec(&json!({
+        "log": { "version": "1.2", "creator": { "name": "nxa-bench", "version": "0.1" }, "entries": entries }
+    }))
+    .unwrap()
+}
+
+fn format_ts(base_sec: i64, offset_ms: u64) -> String {
+    let total_sec = base_sec + (offset_ms / 1000) as i64;
+    let ms = offset_ms % 1000;
+    let sec = total_sec % 60;
+    let min = (total_sec / 60) % 60;
+    format!("2026-12-09T12:{min:02}:{sec:02}.{ms:03}Z")
+}
+
+fn build_scenarios() -> Vec<Scenario> {
+    let base_sec = 1_796_817_600_i64; // 2026-12-09T12:00:00Z
+    let valid_jwt = synth_jwt("usr-8f2a", base_sec + 2880);
+    let expired_jwt = synth_jwt("usr-8f2a", base_sec - 14);
+    let api_key = "sk_synth_99a8b7c6d5e4f3a2b1c0d9e8f7";
+    let session_cookie = "sess_synth_00112233445566778899aabb";
+
+    let mut scenarios = Vec::new();
+
+    // 1. AUTH_REFRESH_RACE (HAR)
+    {
+        let mut entries = noisy_har_entries(180, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1000),
+            "time": 42.0,
+            "request": {
+                "method": "GET",
+                "url": "https://api.example.test/v1/orders",
+                "httpVersion": "HTTP/2.0",
+                "headers": [
+                    {"name": "Authorization", "value": format!("Bearer {expired_jwt}")},
+                    {"name": "Cookie", "value": format!("session_id={session_cookie}")}
+                ],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 401,
+                "statusText": "Unauthorized",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 32, "text": r#"{"error":"token_expired"}"#},
+                "bodySize": 32
+            },
+            "timings": {"dns": 2, "connect": 8, "ssl": 12, "wait": 18, "receive": 2}
+        }));
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1014),
+            "time": 65.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/auth/refresh",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Cookie", "value": format!("session_id={session_cookie}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 120, "text": format!(r#"{{"access_token":"{valid_jwt}"}}"#)},
+                "bodySize": 120
+            },
+            "timings": {"dns": 0, "connect": 0, "ssl": 0, "wait": 60, "receive": 5}
+        }));
+        scenarios.push(Scenario {
+            name: "01_auth_refresh_race",
+            format: "HAR",
+            expected: AnomalyKind::AuthRefreshRace,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![
+                valid_jwt.clone(),
+                expired_jwt.clone(),
+                api_key.into(),
+                session_cookie.into(),
+            ],
+        });
+    }
+
+    // 2. REDIRECT_AUTH_STRIP (HAR)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 900),
+            "time": 24.0,
+            "request": {
+                "method": "GET",
+                "url": "https://legacy.example.test/v1/profile",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 302,
+                "statusText": "Found",
+                "headers": [{"name": "Location", "value": "https://api.example.test/v1/profile"}],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "timings": {"wait": 24}
+        }));
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 930),
+            "time": 19.0,
+            "request": {
+                "method": "GET",
+                "url": "https://api.example.test/v1/profile",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Accept", "value": "application/json"}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 401,
+                "statusText": "Unauthorized",
+                "headers": [],
+                "content": {"size": 18, "text": r#"{"error":"no_auth"}"#},
+                "bodySize": 18
+            },
+            "timings": {"wait": 19}
+        }));
+        scenarios.push(Scenario {
+            name: "02_redirect_auth_strip",
+            format: "HAR",
+            expected: AnomalyKind::RedirectAuthStrip,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 3. CORS_PREFLIGHT_FAILURE (HAR)
+    {
+        let mut entries = noisy_har_entries(150, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 800),
+            "time": 15.0,
+            "request": {
+                "method": "OPTIONS",
+                "url": "https://api.example.test/v1/checkout",
+                "httpVersion": "HTTP/2.0",
+                "headers": [
+                    {"name": "Origin", "value": "https://app.example.test"},
+                    {"name": "Access-Control-Request-Method", "value": "POST"},
+                    {"name": "Access-Control-Request-Headers", "value": "authorization, x-tenant-id"}
+                ],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 204,
+                "statusText": "No Content",
+                "headers": [
+                    {"name": "Access-Control-Allow-Origin", "value": "https://app.example.test"},
+                    {"name": "Access-Control-Allow-Headers", "value": "authorization"}
+                ],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "timings": {"wait": 15}
+        }));
+        scenarios.push(Scenario {
+            name: "03_cors_preflight_failure",
+            format: "HAR",
+            expected: AnomalyKind::CorsPreflightFailure,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 4. SILENT_HTTP200_FAULT (GraphQL)
+    {
+        let mut entries = noisy_har_entries(150, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 850),
+            "time": 55.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/graphql",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 40
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 80, "text": r#"{"data":null,"errors":[{"message":"FORBIDDEN: missing scope orders:write"}]}"#},
+                "bodySize": 80
+            },
+            "timings": {"wait": 55}
+        }));
+        scenarios.push(Scenario {
+            name: "04_silent_http200_graphql",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 5. SILENT_HTTP200_FAULT (gRPC)
+    {
+        let mut entries = noisy_har_entries(140, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 900),
+            "time": 34.0,
+            "request": {
+                "method": "POST",
+                "url": "https://grpc.example.test/orders.OrderService/Create",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 64
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [
+                    {"name": "Content-Type", "value": "application/grpc"},
+                    {"name": "grpc-status", "value": "7"},
+                    {"name": "grpc-message", "value": "PERMISSION_DENIED"}
+                ],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "timings": {"wait": 34}
+        }));
+        scenarios.push(Scenario {
+            name: "05_silent_http200_grpc",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 6. N_PLUS_ONE_WATERFALL
+    {
+        let mut entries = noisy_har_entries(140, base_sec, &valid_jwt, api_key);
+        for id in 1001..1013 {
+            entries.push(json!({
+                "startedDateTime": format_ts(base_sec, 1000 + (id - 1001) * 40),
+                "time": 38.0,
+                "request": {
+                    "method": "GET",
+                    "url": format!("https://api.example.test/api/v1/items/{id}"),
+                    "httpVersion": "HTTP/2.0",
+                    "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                    "bodySize": 0
+                },
+                "response": {
+                    "status": 200,
+                    "statusText": "OK",
+                    "headers": [{"name": "Content-Type", "value": "application/json"}],
+                    "content": {"size": 24, "text": r#"{"ok":true}"#},
+                    "bodySize": 24
+                },
+                "timings": {"wait": 36, "receive": 2}
+            }));
+        }
+        scenarios.push(Scenario {
+            name: "06_n_plus_one_waterfall",
+            format: "HAR",
+            expected: AnomalyKind::NPlusOneWaterfall,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 7. TAIL_LATENCY_BOTTLENECK
+    {
+        let mut entries = noisy_har_entries(150, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1200),
+            "time": 1850.0,
+            "request": {
+                "method": "GET",
+                "url": "https://api.example.test/v1/reports/monthly",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 200, "text": r#"{"rows":42}"#},
+                "bodySize": 200
+            },
+            "timings": {"dns": 4, "connect": 12, "ssl": 18, "wait": 1800, "receive": 16}
+        }));
+        scenarios.push(Scenario {
+            name: "07_tail_latency_bottleneck",
+            format: "HAR",
+            expected: AnomalyKind::TailLatencyBottleneck,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 8. PAYLOAD_TRUNCATION_OR_CORRUPTION
+    {
+        let mut entries = noisy_har_entries(140, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1100),
+            "time": 90.0,
+            "request": {
+                "method": "GET",
+                "url": "https://api.example.test/v1/export.json",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Length", "value": "4096"}],
+                "content": {"size": 28, "text": r#"{"partial":true,"trunc"#},
+                "bodySize": 28
+            },
+            "timings": {"wait": 85, "receive": 5}
+        }));
+        scenarios.push(Scenario {
+            name: "08_payload_truncation",
+            format: "HAR",
+            expected: AnomalyKind::PayloadTruncationOrCorruption,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 9. DNS NXDOMAIN (PCAP)
+    scenarios.push(Scenario {
+        name: "09_dns_nxdomain_pcap",
+        format: "PCAP",
+        expected: AnomalyKind::TransportTlsDnsFault,
+        bytes: synth_pcap_dns_nxdomain(),
+        planted_secrets: vec![],
+    });
+
+    // 10. TCP SYN TIMEOUT (PCAP)
+    scenarios.push(Scenario {
+        name: "10_tcp_syn_timeout_pcap",
+        format: "PCAP",
+        expected: AnomalyKind::TransportTlsDnsFault,
+        bytes: synth_pcap_syn_timeout(),
+        planted_secrets: vec![],
+    });
+
+    // 11. TLS HANDSHAKE ALERT (PCAPNG)
+    scenarios.push(Scenario {
+        name: "11_tls_alert_pcapng",
+        format: "PCAPNG",
+        expected: AnomalyKind::TransportTlsDnsFault,
+        bytes: synth_pcapng_tls_alert(),
+        planted_secrets: vec![],
+    });
+
+    // 12. TCP RST MID-STREAM (PCAP)
+    scenarios.push(Scenario {
+        name: "12_tcp_rst_pcap",
+        format: "PCAP",
+        expected: AnomalyKind::TransportTlsDnsFault,
+        bytes: synth_pcap_tcp_rst(&valid_jwt),
+        planted_secrets: vec![valid_jwt],
+    });
+
+    scenarios
+}
+
+fn synth_pcap_dns_nxdomain() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapWriter::with_header(
+        &mut out,
+        PcapHeader {
+            datalink: DataLink::ETHERNET,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    // DNS query for bad.internal.test (tx=0x1234)
+    let mut q = vec![
+        0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    ];
+    for lbl in ["bad", "internal", "test"] {
+        q.push(lbl.len() as u8);
+        q.extend_from_slice(lbl.as_bytes());
+    }
+    q.extend_from_slice(&[0x00, 0x00, 0x01, 0x00, 0x01]);
+
+    // DNS response NXDOMAIN (rcode=3)
+    let mut r = q.clone();
+    r[2] = 0x81;
+    r[3] = 0x83;
+
+    let mut pkt1 = Vec::new();
+    PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+        .ipv4([10, 0, 0, 2], [8, 8, 8, 8], 64)
+        .udp(54321, 53)
+        .write(&mut pkt1, &q)
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(100),
+            pkt1.len() as u32,
+            &pkt1,
+        ))
+        .unwrap();
+
+    let mut pkt2 = Vec::new();
+    PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+        .ipv4([8, 8, 8, 8], [10, 0, 0, 2], 64)
+        .udp(53, 54321)
+        .write(&mut pkt2, &r)
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(118),
+            pkt2.len() as u32,
+            &pkt2,
+        ))
+        .unwrap();
+
+    let _ = writer;
+    out
+}
+
+fn synth_pcap_syn_timeout() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapWriter::with_header(
+        &mut out,
+        PcapHeader {
+            datalink: DataLink::ETHERNET,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    for t_ms in [0u64, 1000, 3000] {
+        let mut pkt = Vec::new();
+        PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+            .ipv4([10, 0, 0, 2], [198, 51, 100, 42], 64)
+            .tcp(51000, 443, 1000, 65535)
+            .syn()
+            .write(&mut pkt, &[])
+            .unwrap();
+        writer
+            .write_packet(&PcapPacket::new(
+                Duration::from_millis(t_ms),
+                pkt.len() as u32,
+                &pkt,
+            ))
+            .unwrap();
+    }
+    let _ = writer;
+    out
+}
+
+fn synth_pcapng_tls_alert() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapNgWriter::new(&mut out).unwrap();
+    writer
+        .write_pcapng_block(InterfaceDescriptionBlock {
+            linktype: DataLink::ETHERNET,
+            snaplen: 65535,
+            options: vec![],
+        })
+        .unwrap();
+
+    // Minimal TLS ClientHello with SNI "payments.example.test"
+    let sni = b"payments.example.test";
+    let mut ch_body = vec![0x03, 0x03];
+    ch_body.extend_from_slice(&[0u8; 32]); // random
+    ch_body.push(0); // session_id len
+    ch_body.extend_from_slice(&[0x00, 0x02, 0x13, 0x01]); // cipher suite
+    ch_body.extend_from_slice(&[0x01, 0x00]); // compression
+    let sni_ext_len = (sni.len() + 5) as u16;
+    let total_ext_len = sni_ext_len + 4;
+    ch_body.extend_from_slice(&total_ext_len.to_be_bytes());
+    ch_body.extend_from_slice(&[0x00, 0x00]); // SNI ext type
+    ch_body.extend_from_slice(&sni_ext_len.to_be_bytes());
+    ch_body.extend_from_slice(&((sni.len() + 3) as u16).to_be_bytes());
+    ch_body.push(0x00); // host_name
+    ch_body.extend_from_slice(&(sni.len() as u16).to_be_bytes());
+    ch_body.extend_from_slice(sni);
+
+    let mut hs = vec![0x01, 0x00, (ch_body.len() >> 8) as u8, ch_body.len() as u8];
+    hs.extend_from_slice(&ch_body);
+    let mut tls_ch = vec![22, 0x03, 0x01, (hs.len() >> 8) as u8, hs.len() as u8];
+    tls_ch.extend_from_slice(&hs);
+
+    // Fatal TLS Alert: handshake_failure (40)
+    let tls_alert = vec![21, 0x03, 0x03, 0x00, 0x02, 2, 40];
+
+    let mut p1 = Vec::new();
+    PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+        .ipv4([10, 0, 0, 2], [203, 0, 113, 9], 64)
+        .tcp(52000, 443, 1, 65535)
+        .write(&mut p1, &tls_ch)
+        .unwrap();
+    writer
+        .write_pcapng_block(EnhancedPacketBlock {
+            interface_id: 0,
+            timestamp: Duration::from_millis(10),
+            original_len: p1.len() as u32,
+            data: Cow::Owned(p1),
+            options: vec![],
+        })
+        .unwrap();
+
+    let mut p2 = Vec::new();
+    PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+        .ipv4([203, 0, 113, 9], [10, 0, 0, 2], 64)
+        .tcp(443, 52000, 1, 65535)
+        .write(&mut p2, &tls_alert)
+        .unwrap();
+    writer
+        .write_pcapng_block(EnhancedPacketBlock {
+            interface_id: 0,
+            timestamp: Duration::from_millis(35),
+            original_len: p2.len() as u32,
+            data: Cow::Owned(p2),
+            options: vec![],
+        })
+        .unwrap();
+
+    let _ = writer;
+    out
+}
+
+fn synth_pcap_tcp_rst(jwt: &str) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut writer = PcapWriter::with_header(
+        &mut out,
+        PcapHeader {
+            datalink: DataLink::ETHERNET,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+
+    let req = format!(
+        "GET /v1/stream HTTP/1.1\r\nHost: api.example.test\r\nAuthorization: Bearer {jwt}\r\n\r\n"
+    );
+    let mut p1 = Vec::new();
+    PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+        .ipv4([10, 0, 0, 2], [203, 0, 113, 10], 64)
+        .tcp(53000, 80, 100, 65535)
+        .write(&mut p1, req.as_bytes())
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(50),
+            p1.len() as u32,
+            &p1,
+        ))
+        .unwrap();
+
+    let mut p2 = Vec::new();
+    PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+        .ipv4([203, 0, 113, 10], [10, 0, 0, 2], 64)
+        .tcp(80, 53000, 200, 65535)
+        .rst()
+        .write(&mut p2, &[])
+        .unwrap();
+    writer
+        .write_packet(&PcapPacket::new(
+            Duration::from_millis(120),
+            p2.len() as u32,
+            &p2,
+        ))
+        .unwrap();
+
+    let _ = writer;
+    out
+}
+
+fn main() {
+    let scenarios = build_scenarios();
+    let mut passed = 0usize;
+    let mut leaked = 0usize;
+    let mut total_raw_tokens = 0usize;
+    let mut total_out_tokens = 0usize;
+
+    println!(
+        "{:<28} {:<7} {:>8} {:>9} {:>9} {:>8} {:>6}",
+        "SCENARIO", "FORMAT", "LAT(ms)", "RAW_TOK", "NXA_TOK", "REDUCT", "MATCH"
+    );
+    println!("{}", "-".repeat(82));
+
+    for (idx, sc) in scenarios.iter().enumerate() {
+        let t0 = Instant::now();
+        let cap = parse_capture(&sc.bytes).expect("parse failed");
+        let report = critique(&cap, CritiqueFocus::All);
+        let text = format_critique(&report);
+        let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+
+        // Generate hero SVG from scenario 1
+        if idx == 0 {
+            let _ = fs::create_dir_all("assets");
+            let svg = render_waterfall_svg(&cap, &report.anomalies, None);
+            let _ = fs::write("assets/hero-waterfall.svg", svg);
+        }
+
+        let matched = report.anomalies.iter().any(|a| a.kind == sc.expected);
+        if matched {
+            passed += 1;
+        }
+        for secret in &sc.planted_secrets {
+            if text.contains(secret) {
+                leaked += 1;
+                eprintln!("SECRET LEAK in {}: {}", sc.name, secret);
+            }
+        }
+
+        let raw_tok = (sc.bytes.len() / 4).max(1);
+        let out_tok = (text.len() / 4).max(1);
+        total_raw_tokens += raw_tok;
+        total_out_tokens += out_tok;
+        let reduction = (1.0 - (out_tok as f64 / raw_tok as f64)) * 100.0;
+
+        println!(
+            "{:<28} {:<7} {:>8.2} {:>9} {:>9} {:>7.1}% {:>6}",
+            sc.name,
+            sc.format,
+            elapsed_ms,
+            raw_tok,
+            out_tok,
+            reduction,
+            if matched { "OK" } else { "FAIL" }
+        );
+    }
+
+    let overall_red = (1.0 - (total_out_tokens as f64 / total_raw_tokens as f64)) * 100.0;
+    println!("{}", "-".repeat(82));
+    println!(
+        "SUMMARY: {}/{} recall | {} raw secrets leaked | total tokens: {} -> {} ({:.2}% reduction)",
+        passed,
+        scenarios.len(),
+        leaked,
+        total_raw_tokens,
+        total_out_tokens,
+        overall_red
+    );
+
+    assert_eq!(passed, scenarios.len(), "Expected 12/12 recall");
+    assert_eq!(leaked, 0, "Expected 0 leaked secrets");
+}

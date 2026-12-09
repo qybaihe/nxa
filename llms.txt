@@ -1,0 +1,16 @@
+# nxa (Network X-ray Anything)
+
+> < 1 MB pure-Rust, zero-C-dependency headless network forensics & API root-cause engine for AI coding agents.
+
+## Capabilities
+- Ingests `.har`, `.pcap`, and `.pcapng` (plus local HTTP/1.1 + HTTPS CONNECT proxy capture via `nxa capture`).
+- Zero-Leak Semantic Fingerprint Vault: deterministically redacts JWTs (`<JWT#1 sub:8f2a exp:EXPIRED(-14s)>`), Bearer/Basic tokens, Cookies, API keys, and secret JSON fields before output.
+- 8 deterministic causal root-cause detectors: `AUTH_REFRESH_RACE`, `REDIRECT_AUTH_STRIP`, `CORS_PREFLIGHT_FAILURE`, `SILENT_HTTP200_FAULT`, `N_PLUS_ONE_WATERFALL`, `TRANSPORT_TLS_DNS_FAULT`, `PAYLOAD_TRUNCATION_OR_CORRUPTION`, `TAIL_LATENCY_BOTTLENECK`.
+- `Nxa-Pipe` query micro-language (`flows | failed | trace | top(10)`), `diff`, and zero-dep waterfall SVG renderer (`draw`).
+- Zero-tokio synchronous stdio MCP server (`nxa mcp` / `nxa-mcp`) exposing strictly 4 tools: `critique`, `query`, `diff`, `draw`.
+
+## Key Files
+- `README.md`: Overview, benchmarks, quickstart, MCP config.
+- `SKILL.md`: Agent usage workflow.
+- `grammar/nxa_pipe.gbnf`: Formal GBNF grammar for `Nxa-Pipe`.
+- `crates/nxa-cli/examples/bench_suite.rs`: 12-scenario deterministic benchmark suite.

@@ -1,0 +1,44 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/nxa-core",
+    "crates/nxa-lang",
+    "crates/nxa-mcp",
+    "crates/nxa-cli",
+    "crates/nxa-wasm",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+pcap-file = "2"
+etherparse = "0.16"
+httparse = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+base64 = "0.22"
+sha2 = "0.10"
+
+nxa-core = { path = "crates/nxa-core" }
+nxa-lang = { path = "crates/nxa-lang" }
+nxa-mcp = { path = "crates/nxa-mcp" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"
+opt-level = "z"
+panic = "abort"
+
+[profile.wasm-release]
+inherits = "release"
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
