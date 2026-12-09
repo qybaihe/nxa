@@ -1,0 +1,111 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 640" width="1200" height="640">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#0b1220"/>
+    </linearGradient>
+    <linearGradient id="vaultGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#0ea5e9"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <style>
+    text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e2e8f0; }
+    .title { font-size: 21px; font-weight: 700; }
+    .sub { font-size: 12.5px; fill: #94a3b8; }
+    .colhdr { font-size: 13px; font-weight: 700; }
+    .rowlbl { font-size: 12px; font-weight: 700; fill: #38bdf8; }
+    .raw { font-size: 11.5px; fill: #fca5a5; }
+    .tok { font-size: 11.5px; fill: #6ee7b7; font-weight: 700; }
+    .sig { font-size: 11px; fill: #94a3b8; }
+  </style>
+
+  <rect width="1200" height="640" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="32" y="42" class="title">Zero-Leak Semantic Vault — Credential Transformation Pipeline</text>
+  <text x="32" y="64" class="sub">Raw secrets never leave nxa-core · Deterministic semantic fingerprints preserve 100% of causal reasoning for AI agents</text>
+
+  <!-- Column Headers -->
+  <rect x="28" y="86" width="440" height="34" rx="8" fill="#ef4444" fill-opacity="0.14" stroke="#ef4444" stroke-opacity="0.4"/>
+  <text x="248" y="108" text-anchor="middle" class="colhdr" style="fill:#f87171;">RAW SECRET (BLOCKED LOCALLY IN nxa-core)</text>
+
+  <rect x="492" y="86" width="116" height="34" rx="8" fill="#0ea5e9" fill-opacity="0.16" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="550" y="108" text-anchor="middle" class="colhdr" style="fill:#38bdf8;">VAULT</text>
+
+  <rect x="632" y="86" width="540" height="34" rx="8" fill="#10b981" fill-opacity="0.14" stroke="#10b981" stroke-opacity="0.45"/>
+  <text x="902" y="108" text-anchor="middle" class="colhdr" style="fill:#34d399;">SEMANTIC TOKEN + RETAINED AI SIGNAL (0 LEAKS)</text>
+
+  <!-- Central Vault Spine -->
+  <rect x="546" y="128" width="8" height="482" rx="4" fill="url(#vaultGrad)" fill-opacity="0.35"/>
+
+  <!-- ROW 1: Expired JWT -->
+  <rect x="28" y="136" width="440" height="84" rx="10" fill="#160f14" stroke="#ef4444" stroke-opacity="0.35"/>
+  <text x="44" y="158" class="rowlbl" style="fill:#f87171;">1. Expired JWT (Bearer Header)</text>
+  <text x="44" y="180" class="raw">Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.</text>
+  <text x="44" y="198" class="raw">  eyJzdWIiOiJ1c3ItOGYyYSIsImV4cCI6MTc5NjgxNzU4Nn0.sig</text>
+
+  <circle cx="550" cy="178" r="14" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="550" y="182" text-anchor="middle" class="colhdr" style="fill:#34d399;font-size:12px;">-&gt;</text>
+
+  <rect x="632" y="136" width="540" height="84" rx="10" fill="#0c191f" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="648" y="160" class="tok">&lt;JWT#1 sub:19f8 exp:EXPIRED(-14s)&gt;</text>
+  <text x="648" y="182" class="sig">Signal: Agent sees exact subject hash + 14s expiry delta</text>
+  <text x="648" y="200" class="sig">to prove AUTH_REFRESH_RACE without seeing the raw JWT.</text>
+
+  <!-- ROW 2: Refreshed Valid JWT -->
+  <rect x="28" y="234" width="440" height="84" rx="10" fill="#160f14" stroke="#ef4444" stroke-opacity="0.35"/>
+  <text x="44" y="256" class="rowlbl" style="fill:#f87171;">2. Refreshed Valid JWT (JSON Body)</text>
+  <text x="44" y="278" class="raw">{"access_token":"eyJhbGciOiJIUzI1NiJ9.</text>
+  <text x="44" y="296" class="raw">  eyJzdWIiOiJ1c3ItOGYyYSIsImV4cCI6MTc5NjgyMDQ4MH0.sig2"}</text>
+
+  <circle cx="550" cy="276" r="14" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="550" y="280" text-anchor="middle" class="colhdr" style="fill:#34d399;font-size:12px;">-&gt;</text>
+
+  <rect x="632" y="234" width="540" height="84" rx="10" fill="#0c191f" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="648" y="258" class="tok">&lt;JWT#2 sub:19f8 exp:VALID(+48m)&gt;</text>
+  <text x="648" y="280" class="sig">Signal: Same sub:19f8 links #181 (stale) &lt;-&gt; #182 (fresh)</text>
+  <text x="648" y="298" class="sig">across flows and good-vs-bad `nxa diff` comparisons.</text>
+
+  <!-- ROW 3: Multi-Key Cookie -->
+  <rect x="28" y="332" width="440" height="84" rx="10" fill="#160f14" stroke="#ef4444" stroke-opacity="0.35"/>
+  <text x="44" y="354" class="rowlbl" style="fill:#f87171;">3. Multi-Key Session Cookie</text>
+  <text x="44" y="376" class="raw">Cookie: session_id=sess_live_001122334455;</text>
+  <text x="44" y="394" class="raw">  csrf_token=tok_a9f8e7d6c5b4a321</text>
+
+  <circle cx="550" cy="374" r="14" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="550" y="378" text-anchor="middle" class="colhdr" style="fill:#34d399;font-size:12px;">-&gt;</text>
+
+  <rect x="632" y="332" width="540" height="84" rx="10" fill="#0c191f" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="648" y="356" class="tok">&lt;COOKIE:session_id#1&gt;; &lt;COOKIE:csrf_token#2&gt;</text>
+  <text x="648" y="378" class="sig">Signal: Preserves cookie names + identity equality so</text>
+  <text x="648" y="396" class="sig">SameSite/Secure drops &amp; session swaps remain obvious.</text>
+
+  <!-- ROW 4: JSON / Query API Key -->
+  <rect x="28" y="430" width="440" height="84" rx="10" fill="#160f14" stroke="#ef4444" stroke-opacity="0.35"/>
+  <text x="44" y="452" class="rowlbl" style="fill:#f87171;">4. Header / Query / JSON API Key</text>
+  <text x="44" y="474" class="raw">X-Api-Key: sk_live_99a8b7c6d5e4f3a2b1c0</text>
+  <text x="44" y="492" class="raw">GET /v1/data?api_key=sk_live_99a8b7c6d5e4f3a2b1c0</text>
+
+  <circle cx="550" cy="472" r="14" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="550" y="476" text-anchor="middle" class="colhdr" style="fill:#34d399;font-size:12px;">-&gt;</text>
+
+  <rect x="632" y="430" width="540" height="84" rx="10" fill="#0c191f" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="648" y="454" class="tok">&lt;SECRET:API_KEY#1&gt;  (consistent across header &amp; URL)</text>
+  <text x="648" y="476" class="sig">Signal: Detects key reuse, stripped keys on 302 redirects,</text>
+  <text x="648" y="494" class="sig">and 32+ secret formats (AWS, GitHub, Stripe, Basic, Digest).</text>
+
+  <!-- ROW 5: nxa curl Reproduction -->
+  <rect x="28" y="528" width="440" height="84" rx="10" fill="#160f14" stroke="#ef4444" stroke-opacity="0.35"/>
+  <text x="44" y="550" class="rowlbl" style="fill:#f87171;">5. `nxa curl` / `nxa sanitize` Export</text>
+  <text x="44" y="572" class="raw">Raw browser "Copy as cURL" embeds live Bearer</text>
+  <text x="44" y="590" class="raw">tokens &amp; cookies directly into GitHub Issues / PRs.</text>
+
+  <circle cx="550" cy="570" r="14" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <text x="550" y="574" text-anchor="middle" class="colhdr" style="fill:#34d399;font-size:12px;">-&gt;</text>
+
+  <rect x="632" y="528" width="540" height="84" rx="10" fill="#0c191f" stroke="#10b981" stroke-opacity="0.4"/>
+  <text x="648" y="552" class="tok">curl -X GET 'https://api.test/v1/orders' -H "Auth: $TOKEN"</text>
+  <text x="648" y="574" class="sig">Signal: Safe-to-paste curl &amp; sanitized .har with 0 plaintext</text>
+  <text x="648" y="592" class="sig">survivors verified across all 20 benchmark targets.</text>
+</svg>

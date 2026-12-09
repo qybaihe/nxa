@@ -106,6 +106,29 @@
       padding: 12px; border-radius: 8px; font-size: 0.82rem; color: var(--green);
       overflow-x: auto; margin-top: 6px;
     }
+    .svg-chart {
+      width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--border);
+      display: block; margin-bottom: 18px;
+    }
+    .table-wrap { overflow-x: auto; }
+    table.matrix {
+      width: 100%; border-collapse: collapse; font-size: 0.86rem;
+    }
+    table.matrix th, table.matrix td {
+      padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left;
+    }
+    table.matrix th {
+      background: #091020; color: var(--cyan); font-weight: 700; white-space: nowrap;
+    }
+    table.matrix td.hi { color: var(--green); font-weight: 700; }
+    table.matrix td.raw { color: var(--red); font-family: ui-monospace, monospace; font-size: 0.8rem; }
+    table.matrix td.tok { color: var(--green); font-family: ui-monospace, monospace; font-size: 0.8rem; font-weight: 700; }
+    .bar-track {
+      background: #1e293b; border-radius: 999px; height: 8px; width: 100%; min-width: 90px; overflow: hidden;
+    }
+    .bar-fill {
+      background: linear-gradient(90deg, var(--cyan), var(--green)); height: 100%; border-radius: 999px;
+    }
     footer { text-align: center; color: var(--muted); font-size: 0.85rem; margin-top: 40px; }
   </style>
 </head>
@@ -118,9 +141,12 @@
       </div>
       <nav class="nav">
         <a href="#playground">WASM Playground</a>
+        <a href="#comparison">Comparison</a>
+        <a href="#vault">Zero-Leak Vault</a>
+        <a href="#detectors">12 Detectors</a>
+        <a href="#benchmarks">20 Benchmarks</a>
         <a href="#install">Install</a>
         <a href="https://github.com/qybaihe/nxa">GitHub</a>
-        <a href="https://github.com/qybaihe/nxa/releases">Releases</a>
       </nav>
     </header>
 
@@ -133,7 +159,7 @@
       <div class="stats">
         <div class="stat"><div class="val">12</div><div class="lbl">Causal Detectors</div></div>
         <div class="stat"><div class="val">20 / 20</div><div class="lbl">Benchmark Recall</div></div>
-        <div class="stat"><div class="val">99.3%</div><div class="lbl">Token Reduction</div></div>
+        <div class="stat"><div class="val">99.63%</div><div class="lbl">Token Reduction</div></div>
         <div class="stat"><div class="val">0 Leaks</div><div class="lbl">Zero-Leak Vault</div></div>
         <div class="stat"><div class="val">100% Local</div><div class="lbl">0 Bytes Uploaded</div></div>
       </div>
@@ -180,6 +206,102 @@
 
       <pre id="output-text">Initializing NXA WASM engine...</pre>
       <div id="output-svg" class="svg-box" style="display:none;"></div>
+    </section>
+
+    <section class="card" id="comparison">
+      <div class="card-header">
+        <h2>4-Quadrant Benchmark &amp; Competitor Matrix</h2>
+        <span class="badge">550× Smaller · 99.63% Fewer Tokens</span>
+      </div>
+      <img class="svg-chart" src="./benchmark-bars.svg" alt="NXA 4-Quadrant Magnitude Comparison Chart" loading="lazy" />
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>NXA (Pure Rust)</th>
+              <th>WireMCP (Node + tshark)</th>
+              <th>Wireshark-MCP (Py)</th>
+              <th>mitmproxy-mcp</th>
+              <th>Raw .har / tshark</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Engine Stack</td><td class="hi">Pure Rust (0 C deps)</td><td>Node.js + tshark</td><td>Python + tshark</td><td>Python + mitmproxy</td><td>Manual CLI</td></tr>
+            <tr><td>External Install Size</td><td class="hi">753 KB static binary</td><td>~420 MB</td><td>~450 MB</td><td>~115 MB</td><td>~400 MB</td></tr>
+            <tr><td>Formats Supported</td><td class="hi">HAR, HAR.GZ, PCAP, PCAPNG, JSONL</td><td>PCAP / PCAPNG</td><td>PCAP / PCAPNG</td><td>Live MITM only</td><td>Single format</td></tr>
+            <tr><td>Secret Protection</td><td class="hi">Zero-Leak Vault (0 leaks)</td><td>None</td><td>None</td><td>Manual</td><td>Leaks raw secrets</td></tr>
+            <tr><td>Deterministic Root-Cause</td><td class="hi">12 Detectors (&lt; 1 ms)</td><td>None</td><td>None</td><td>None</td><td>None</td></tr>
+            <tr><td>Good-vs-Bad diff</td><td class="hi">Path-normalized + Vault IDs</td><td>No</td><td>No</td><td>No</td><td>Manual</td></tr>
+            <tr><td>LLM SSE Stream Faults</td><td class="hi">Yes (SSE_STREAM_MID_FLIGHT)</td><td>No</td><td>No</td><td>Partial</td><td>No</td></tr>
+            <tr><td>Waterfall SVG</td><td class="hi">Zero-dep &lt; 50 KB SVG</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+            <tr><td>Browser WASM</td><td class="hi">Yes (wasm32)</td><td>No</td><td>No</td><td>No</td><td>No</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="vault">
+      <div class="card-header">
+        <h2>Zero-Leak Semantic Vault: Before → After</h2>
+        <span class="badge">0 Plaintext Survivors</span>
+      </div>
+      <img class="svg-chart" src="./vault-transformation.svg" alt="Zero-Leak Semantic Vault Transformation Pipeline" loading="lazy" />
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>Credential Class</th>
+              <th>Raw Secret (Blocked Locally)</th>
+              <th>NXA Vault Token</th>
+              <th>Retained AI Signal</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>Expired JWT</td><td class="raw">Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWI...</td><td class="tok">&lt;JWT#1 sub:19f8 exp:EXPIRED(-14s)&gt;</td><td>Exact subject hash + -14s expiry delta proves AUTH_REFRESH_RACE</td></tr>
+            <tr><td>Refreshed Valid JWT</td><td class="raw">{"access_token":"eyJhbGciOiJIUzI1..."}</td><td class="tok">&lt;JWT#2 sub:19f8 exp:VALID(+48m)&gt;</td><td>Shared sub:19f8 links stale vs fresh tokens across flows &amp; diff</td></tr>
+            <tr><td>Multi-Key Cookie</td><td class="raw">Cookie: session_id=sess_live_001122...</td><td class="tok">&lt;COOKIE:session_id#1&gt;</td><td>Preserves cookie names for SameSite/Secure drop diagnosis</td></tr>
+            <tr><td>JSON / Query API Key</td><td class="raw">X-Api-Key: sk_live_99a8b7c6d5e4...</td><td class="tok">&lt;SECRET:API_KEY#1&gt;</td><td>Detects key reuse &amp; 302 redirect header stripping</td></tr>
+            <tr><td>nxa curl / sanitize</td><td class="raw">Raw browser Copy-as-cURL</td><td class="tok">curl ... -H "Authorization: Bearer $TOKEN"</td><td>Safe-to-paste curl &amp; sanitized .har with 0 plaintext survivors</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="detectors">
+      <div class="card-header">
+        <h2>12 Deterministic Root-Cause Detectors</h2>
+        <span class="badge">&lt; 1 ms Causal Engine</span>
+      </div>
+      <img class="svg-chart" src="./detectors-12-grid.svg" alt="12 Deterministic Root-Cause Detectors Bento Grid" loading="lazy" />
+    </section>
+
+    <section class="card" id="benchmarks">
+      <div class="card-header">
+        <h2>20-Target Benchmark Suite (698,339 → 2,575 Tokens)</h2>
+        <span class="badge">20 / 20 Recall · 99.63% Reduction</span>
+      </div>
+      <div class="table-wrap">
+        <table class="matrix">
+          <thead>
+            <tr>
+              <th>#</th><th>Scenario</th><th>Format</th><th>Latency</th><th>Raw Tok</th><th>NXA Tok</th><th>Reduction</th><th>Visual Bar</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td>01</td><td>auth_refresh_race</td><td>HAR</td><td>1.39 ms</td><td>37,423</td><td>143</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
+            <tr><td>02</td><td>redirect_auth_strip</td><td>HAR</td><td>1.10 ms</td><td>33,204</td><td>149</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
+            <tr><td>03</td><td>cors_preflight_failure</td><td>HAR</td><td>1.01 ms</td><td>31,073</td><td>127</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
+            <tr><td>09</td><td>dns_nxdomain_pcap</td><td>PCAP</td><td>0.44 ms</td><td>48,915</td><td>107</td><td class="hi">99.8%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.8%"></div></div></td></tr>
+            <tr><td>11</td><td>tls_alert_pcapng</td><td>PCAPNG</td><td>0.52 ms</td><td>53,034</td><td>118</td><td class="hi">99.8%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.8%"></div></div></td></tr>
+            <tr><td>17</td><td>sse_llm_midstream_err</td><td>JSONL</td><td>0.22 ms</td><td>5,142</td><td>209</td><td class="hi">95.9%</td><td><div class="bar-track"><div class="bar-fill" style="width:95.9%"></div></div></td></tr>
+            <tr><td>18</td><td>rate_limit_retry_storm</td><td>HAR.GZ</td><td>0.88 ms</td><td>25,178</td><td>131</td><td class="hi">99.5%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.5%"></div></div></td></tr>
+            <tr><td>19</td><td>cookie_secure_over_http</td><td>HAR</td><td>0.80 ms</td><td>24,822</td><td>125</td><td class="hi">99.5%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.5%"></div></div></td></tr>
+            <tr><td>20</td><td>happy_eyeballs_v6_stall</td><td>HAR</td><td>0.80 ms</td><td>24,973</td><td>198</td><td class="hi">99.2%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.2%"></div></div></td></tr>
+            <tr><td><strong>All</strong></td><td><strong>20 Scenarios Total</strong></td><td><strong>5 Formats</strong></td><td><strong>~0.83 ms</strong></td><td><strong>698,339</strong></td><td><strong>2,575</strong></td><td class="hi"><strong>99.63%</strong></td><td><div class="bar-track"><div class="bar-fill" style="width:99.63%"></div></div></td></tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section class="card" id="install">

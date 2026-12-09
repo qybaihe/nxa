@@ -674,6 +674,88 @@ fn build_scenarios() -> Vec<Scenario> {
     scenarios
 }
 
+fn write_bg_pcap_packets<W: Write>(writer: &mut PcapWriter<W>, pairs: usize) {
+    for i in 0..pairs {
+        let port = 40000 + (i as u16);
+        let req = format!(
+            "GET /assets/chunk-{i}.js HTTP/1.1\r\nHost: cdn.example.test\r\nAccept: */*\r\nUser-Agent: nxa-bench/1.0\r\n\r\n"
+        );
+        let res = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nCache-Control: public, max-age=31536000\r\nContent-Length: 48\r\n\r\n/* synthetic bundle chunk {i:03} */ console.log(1);"
+        );
+        let mut p_req = Vec::new();
+        PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+            .ipv4([10, 0, 0, 2], [203, 0, 113, 50], 64)
+            .tcp(port, 80, 1000, 65535)
+            .write(&mut p_req, req.as_bytes())
+            .unwrap();
+        writer
+            .write_packet(&PcapPacket::new(
+                Duration::from_millis(500 + (i as u64) * 4),
+                p_req.len() as u32,
+                &p_req,
+            ))
+            .unwrap();
+
+        let mut p_res = Vec::new();
+        PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+            .ipv4([203, 0, 113, 50], [10, 0, 0, 2], 64)
+            .tcp(80, port, 2000, 65535)
+            .write(&mut p_res, res.as_bytes())
+            .unwrap();
+        writer
+            .write_packet(&PcapPacket::new(
+                Duration::from_millis(502 + (i as u64) * 4),
+                p_res.len() as u32,
+                &p_res,
+            ))
+            .unwrap();
+    }
+}
+
+fn write_bg_pcapng_packets<W: Write>(writer: &mut PcapNgWriter<W>, pairs: usize) {
+    for i in 0..pairs {
+        let port = 40000 + (i as u16);
+        let req = format!(
+            "GET /assets/chunk-{i}.js HTTP/1.1\r\nHost: cdn.example.test\r\nAccept: */*\r\nUser-Agent: nxa-bench/1.0\r\n\r\n"
+        );
+        let res = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/javascript\r\nCache-Control: public, max-age=31536000\r\nContent-Length: 48\r\n\r\n/* synthetic bundle chunk {i:03} */ console.log(1);"
+        );
+        let mut p_req = Vec::new();
+        PacketBuilder::ethernet2([1, 2, 3, 4, 5, 6], [6, 5, 4, 3, 2, 1])
+            .ipv4([10, 0, 0, 2], [203, 0, 113, 50], 64)
+            .tcp(port, 80, 1000, 65535)
+            .write(&mut p_req, req.as_bytes())
+            .unwrap();
+        writer
+            .write_pcapng_block(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_millis(500 + (i as u64) * 4),
+                original_len: p_req.len() as u32,
+                data: Cow::Owned(p_req),
+                options: vec![],
+            })
+            .unwrap();
+
+        let mut p_res = Vec::new();
+        PacketBuilder::ethernet2([6, 5, 4, 3, 2, 1], [1, 2, 3, 4, 5, 6])
+            .ipv4([203, 0, 113, 50], [10, 0, 0, 2], 64)
+            .tcp(80, port, 2000, 65535)
+            .write(&mut p_res, res.as_bytes())
+            .unwrap();
+        writer
+            .write_pcapng_block(EnhancedPacketBlock {
+                interface_id: 0,
+                timestamp: Duration::from_millis(502 + (i as u64) * 4),
+                original_len: p_res.len() as u32,
+                data: Cow::Owned(p_res),
+                options: vec![],
+            })
+            .unwrap();
+    }
+}
+
 fn synth_pcap_dns_nxdomain() -> Vec<u8> {
     let mut out = Vec::new();
     let mut writer = PcapWriter::with_header(
@@ -728,6 +810,7 @@ fn synth_pcap_dns_nxdomain() -> Vec<u8> {
         ))
         .unwrap();
 
+    write_bg_pcap_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -759,6 +842,7 @@ fn synth_pcap_syn_timeout() -> Vec<u8> {
             ))
             .unwrap();
     }
+    write_bg_pcap_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -831,6 +915,7 @@ fn synth_pcapng_tls_alert() -> Vec<u8> {
         })
         .unwrap();
 
+    write_bg_pcapng_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -878,6 +963,7 @@ fn synth_pcap_tcp_rst(jwt: &str) -> Vec<u8> {
         ))
         .unwrap();
 
+    write_bg_pcap_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -925,6 +1011,7 @@ fn synth_pcap_ws_close() -> Vec<u8> {
         ))
         .unwrap();
 
+    write_bg_pcap_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -956,6 +1043,7 @@ fn synth_pcapng_tls_unknown_ca() -> Vec<u8> {
             options: vec![],
         })
         .unwrap();
+    write_bg_pcapng_packets(&mut writer, 160);
     let _ = writer;
     out
 }
@@ -1000,7 +1088,24 @@ fn main() {
             }
         }
 
-        let raw_tok = (sc.bytes.len() / 4).max(1);
+        // Raw token baseline:
+        // - HAR / JSONL: raw UTF-8 text bytes / 4
+        // - HAR.GZ: uncompressed HAR UTF-8 text bytes / 4 (LLMs cannot read gzip binary)
+        // - PCAP / PCAPNG: equivalent `tshark -T json` verbose packet dump (~3x binary wire size) / 4
+        let raw_bytes = match sc.format {
+            "HAR.GZ" => {
+                use flate2::read::GzDecoder;
+                use std::io::Read;
+                let mut dec = GzDecoder::new(&sc.bytes[..]);
+                let mut buf = Vec::new();
+                dec.read_to_end(&mut buf)
+                    .map(|_| buf.len())
+                    .unwrap_or(sc.bytes.len())
+            }
+            "PCAP" | "PCAPNG" => sc.bytes.len() * 3,
+            _ => sc.bytes.len(),
+        };
+        let raw_tok = (raw_bytes / 4).max(1);
         let out_tok = (text.len() / 4).max(1);
         total_raw_tokens += raw_tok;
         total_out_tokens += out_tok;

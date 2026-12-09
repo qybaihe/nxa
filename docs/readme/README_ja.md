@@ -10,7 +10,7 @@
 
 ### **キャプチャ → 秘匿化 → 根本原因診断。パケット洪水に終止符を。**
 
-わずか 753 KB の純 Rust・C 依存ゼロのヘッドレスネットワークフォレンジック＆API根本原因分析エンジン。AI コーディングエージェント向けに設計され、.har / .har.gz / .pcap / .pcapng / .jsonl を解析。12 の決定論的因果検出器とゼロリーク・シークレットボールトを備え、20/20 ベンチマークで 372,414 トークンを 2,570 トークン（99.31% 削減）に圧縮します。
+わずか 753 KB の純 Rust・C 依存ゼロのヘッドレスネットワークフォレンジック＆API根本原因分析エンジン。AI コーディングエージェント向けに設計され、.har / .har.gz / .pcap / .pcapng / .jsonl を解析。12 の決定論的因果検出器とゼロリーク・シークレットボールトを備え、20/20 ベンチマークで 698,339 トークンを 2,575 トークン（99.63% 削減）に圧縮します。
 
 [![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
@@ -63,7 +63,7 @@ claude plugin marketplace add qybaihe/nxa
 | Metric | Measured Result (`v1.0.0`) |
 | --- | --- |
 | Deterministic Recall | **20 / 20 (100%)** |
-| Token Compression | **372,414 → 2,570 tokens (`99.31%` reduction)** |
+| Token Compression | **698,339 → 2,575 tokens (`99.63%` reduction)** |
 | Raw Secrets Leaked | **`0` plaintext survivors** |
 | Release Binary Size | **`753 KB` stripped pure Rust** |
 
@@ -79,5 +79,43 @@ claude plugin marketplace add qybaihe/nxa
   }
 }
 ```
+
+## 競合比較マトリクス
+
+<div align="center">
+<img src="../assets/benchmark-bars.svg" alt="NXA 4-Quadrant Benchmark" width="1000" />
+</div>
+
+| Capability | **NXA (Pure Rust)** | WireMCP (Node + tshark) | Wireshark-MCP (Py + tshark) | mitmproxy-mcp | Raw `.har` / `tshark` |
+| --- | :---: | :---: | :---: | :---: | :---: |
+| **Engine Stack** | **Pure Rust (`0` C deps)** | Node.js + `tshark` | Python + `tshark` | Python + `mitmproxy` | Manual CLI |
+| **Install Size** | **`753 KB` static binary** | ~420 MB | ~450 MB | ~115 MB | ~400 MB |
+| **Formats** | **HAR, HAR.GZ, PCAP, PCAPNG, JSONL** | PCAP / PCAPNG | PCAP / PCAPNG | Live MITM only | Single format |
+| **Secret Protection** | **Zero-Leak Vault (`0` leaks)** | None | None | Manual | Leaks raw secrets |
+| **Root-Cause Engine** | **12 Detectors (`< 1 ms`)** | None | None | None | None |
+| **Good-vs-Bad `diff`** | **Path-normalized + Vault IDs** | No | No | No | Manual |
+| **LLM SSE Faults** | **Yes (`SSE_STREAM_MID_FLIGHT`)** | No | No | Partial | No |
+| **Waterfall SVG** | **Zero-dep `< 50 KB` SVG** | No | No | No | No |
+| **Browser WASM** | **Yes (`wasm32`)** | No | No | No | No |
+
+## Zero-Leak Semantic Vault（変換前 → 変換後）
+
+<div align="center">
+<img src="../assets/vault-transformation.svg" alt="Zero-Leak Semantic Vault Transformation" width="1000" />
+</div>
+
+| Credential Class | Raw Secret (Blocked Locally) | NXA Vault Token | Retained AI Signal |
+| --- | --- | --- | --- |
+| **Expired JWT** | `Authorization: Bearer eyJhbGci...` | `<JWT#1 sub:19f8 exp:EXPIRED(-14s)>` | Proves `AUTH_REFRESH_RACE` without raw JWT |
+| **Refreshed JWT** | `{"access_token":"eyJhbGci..."}` | `<JWT#2 sub:19f8 exp:VALID(+48m)>` | Links stale vs fresh token via `sub:19f8` |
+| **Multi-Key Cookie** | `Cookie: session_id=sess_live_...` | `<COOKIE:session_id#1>` | Preserves cookie names for `SameSite`/`Secure` |
+| **API Key** | `X-Api-Key: sk_live_99a8b7c6...` | `<SECRET:API_KEY#1>` | Detects key reuse & `302` header stripping |
+| **`nxa curl`** | Raw browser Copy-as-cURL | `curl ... -H "Authorization: Bearer $TOKEN"` | Safe-to-paste reproduction (`0` leaks) |
+
+## 12 検出器ベントグリッド
+
+<div align="center">
+<img src="../assets/detectors-12-grid.svg" alt="12 Deterministic Root-Cause Detectors" width="1000" />
+</div>
 
 Full English documentation: [README.md](../../README.md) · License: [MIT](../../LICENSE)
