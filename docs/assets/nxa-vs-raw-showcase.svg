@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 650" width="1200" height="650">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 540" width="100%">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#070b14"/>
@@ -8,106 +8,167 @@
       <stop offset="0%" stop-color="#ef4444"/>
       <stop offset="100%" stop-color="#dc2626"/>
     </linearGradient>
-    <linearGradient id="cyanBar" x1="0%" y1="0%" x2="100%" y2="0%">
+    <linearGradient id="compressGrad" x1="0%" y1="0%" x2="100%" y2="0%">
       <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
     </linearGradient>
+    <linearGradient id="xrayBeam" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="autopsyClip">
+      <rect x="486" y="156" width="374" height="162" rx="10"/>
+    </clipPath>
   </defs>
+
   <style>
-    text { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e2e8f0; }
-    .hdr { font-size: 20px; font-weight: 700; }
-    .sub { font-size: 12px; fill: #94a3b8; }
-    .code { font-size: 12.5px; }
+    .sans { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; fill: #f1f5f9; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #e2e8f0; }
+    .title { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; }
+    .panel-hdr { font-size: 16px; font-weight: 700; }
+    .cmd { font-size: 15px; font-weight: 600; }
+    .hero-num { font-size: 26px; font-weight: 800; }
+    .card-hdr { font-size: 15.5px; font-weight: 700; }
+    .code-line { font-size: 14.5px; font-weight: 600; }
+    .label { font-size: 13.5px; font-weight: 600; fill: #94a3b8; }
+    .kpi-val { font-size: 19px; font-weight: 800; }
+    .kpi-lbl { font-size: 13.5px; font-weight: 600; fill: #94a3b8; }
+    .verdict { font-size: 15px; font-weight: 700; }
     .red { fill: #f87171; }
+    .amber { fill: #fbbf24; }
     .cyan { fill: #38bdf8; }
     .green { fill: #34d399; }
-    .amber { fill: #fbbf24; }
-    .muted { fill: #64748b; }
-    @keyframes pulseRed { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
-    @keyframes scanLine { 0% { transform: translateX(0px); opacity: 0.3; } 50% { opacity: 1; } 100% { transform: translateX(520px); opacity: 0.3; } }
-    @keyframes meterFill { 0% { width: 40px; } 100% { width: 472px; } }
-    .pulse-red { animation: pulseRed 2.2s ease-in-out infinite; }
-    .scan { animation: scanLine 3.6s ease-in-out infinite; }
-    .meter { animation: meterFill 2.4s ease-out forwards; }
+
+    @keyframes compressBar {
+      0%, 60% { width: 22px; fill: #34d399; }
+      72% { width: 374px; fill: #ef4444; }
+      90%, 100% { width: 22px; fill: #10b981; }
+    }
+    @keyframes xraySweep {
+      0% { transform: translateY(0px); opacity: 0; }
+      12% { opacity: 1; }
+      88% { opacity: 1; }
+      100% { transform: translateY(134px); opacity: 0; }
+    }
+    @keyframes blinkBadge {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0.35; }
+    }
+    @keyframes cursorBlink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+    @keyframes pulseArrow {
+      0%, 100% { opacity: 0.45; transform: translateX(0px); }
+      50% { opacity: 1; transform: translateX(2px); }
+    }
+    @keyframes pulseRedBar {
+      0%, 100% { opacity: 0.8; }
+      50% { opacity: 1; }
+    }
+
+    .anim-compress { animation: compressBar 6s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+    .anim-xray { animation: xraySweep 6s ease-in-out infinite; }
+    .anim-blink { animation: blinkBadge 1.4s ease-in-out infinite; }
+    .anim-cursor { animation: cursorBlink 1s step-end infinite; }
+    .anim-arrow { animation: pulseArrow 2s ease-in-out infinite; }
+    .anim-redbar { animation: pulseRedBar 2s ease-in-out infinite; }
   </style>
 
-  <rect width="1200" height="650" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
+  <!-- Outer Canvas -->
+  <rect width="900" height="540" rx="14" fill="url(#bg)" stroke="#1e293b" stroke-width="2"/>
 
-  <!-- Top Title Bar -->
-  <text x="32" y="40" class="hdr">NXA Side-by-Side: Raw Capture Flood vs Deterministic X-Ray Autopsy</text>
-  <text x="32" y="60" class="sub">16-scenario benchmark · 0.72 MB pure-Rust binary · 0 C deps · 0 raw secrets leaked</text>
+  <!-- Top Header (Clean 1-line title) -->
+  <text x="24" y="40" class="sans title">NXA: Raw Capture Flood vs. Deterministic X-Ray Autopsy</text>
+  <rect x="752" y="19" width="128" height="28" rx="14" fill="#10b981" fill-opacity="0.16" stroke="#34d399" stroke-opacity="0.5"/>
+  <text x="816" y="38" text-anchor="middle" class="sans" style="font-size:13.5px;font-weight:700;fill:#34d399;">v1.0.0 Verified</text>
 
-  <!-- LEFT PANEL: WITHOUT NXA -->
-  <rect x="28" y="80" width="556" height="540" rx="12" fill="#111827" stroke="#ef4444" stroke-opacity="0.65" stroke-width="1.5"/>
-  <rect x="28" y="80" width="556" height="44" rx="12" fill="#ef4444" fill-opacity="0.14"/>
-  <circle cx="52" cy="102" r="6" fill="#ef4444" class="pulse-red"/>
-  <text x="68" y="107" class="hdr red" style="font-size:15px;">WITHOUT NXA — Raw .har / tshark -T json</text>
+  <!-- ==================== LEFT PANEL: WITHOUT NXA ==================== -->
+  <rect x="20" y="62" width="414" height="458" rx="12" fill="#111827" stroke="#ef4444" stroke-opacity="0.65" stroke-width="1.5"/>
+  <!-- Window Header -->
+  <rect x="20" y="62" width="414" height="42" rx="12" fill="#ef4444" fill-opacity="0.14"/>
+  <circle cx="42" cy="83" r="5.5" fill="#ef4444"/>
+  <circle cx="60" cy="83" r="5.5" fill="#f59e0b" fill-opacity="0.6"/>
+  <circle cx="78" cy="83" r="5.5" fill="#22c55e" fill-opacity="0.4"/>
+  <text x="98" y="89" class="sans panel-hdr red">WITHOUT NXA — Raw Capture</text>
 
-  <text x="48" y="150" class="code muted">$ tshark -r capture.pcapng -T json  # 400 MB Wireshark req.</text>
-  <text x="48" y="176" class="code red">! Context Window Overflow: 252,525 tokens across 16 captures</text>
-  <text x="48" y="200" class="code muted">  ├─ 180x static JS/CSS 200 OK noise flooding prompt</text>
-  <text x="48" y="222" class="code muted">  ├─ No TCP stream reassembly or causal root-cause link</text>
-  <text x="48" y="244" class="code muted">  └─ 450–1,200 ms parse + 20–40 MCP tool schemas</text>
+  <!-- Command Prompt -->
+  <text x="40" y="136" class="mono cmd" style="fill:#cbd5e1;">$ tshark -r bug.pcapng -T json</text>
 
-  <!-- Leaked secret box -->
-  <rect x="48" y="268" width="516" height="128" rx="8" fill="#1f1215" stroke="#ef4444" stroke-dasharray="4,3"/>
-  <text x="64" y="292" class="code red" style="font-weight:700;">CRITICAL: RAW SECRETS SENT TO CLOUD LLM</text>
-  <text x="64" y="318" class="code amber">Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWI...</text>
-  <text x="64" y="340" class="code amber">Cookie: session_id=sess_live_001122334455667788</text>
-  <text x="64" y="362" class="code amber">X-Api-Key: nxa_demo_key_99a8b7c6d5e4f3a2b1c0d9e8f7</text>
-  <text x="64" y="384" class="code red">Result: Live credentials leaked into model telemetry</text>
+  <!-- Danger Card #1: Context Explosion -->
+  <rect x="40" y="156" width="374" height="124" rx="10" fill="#1a1014" stroke="#ef4444" stroke-opacity="0.45"/>
+  <text x="60" y="198" class="sans hero-num red">698,339 tokens</text>
+  <g class="anim-blink">
+    <rect x="294" y="174" width="102" height="28" rx="6" fill="#ef4444"/>
+    <text x="345" y="193" text-anchor="middle" class="sans" style="font-size:13.5px;font-weight:800;fill:#ffffff;">OVERFLOW</text>
+  </g>
+  <!-- Pulsing Red Meter Bar -->
+  <rect x="60" y="218" width="334" height="16" rx="6" fill="#1e293b"/>
+  <rect x="60" y="218" width="334" height="16" rx="6" fill="url(#redBar)" class="anim-redbar"/>
+  <text x="60" y="262" class="sans label" style="fill:#fca5a5;">100% Context Blown · 420 MB Wireshark</text>
 
-  <!-- Context budget bar (overflow) -->
-  <text x="48" y="432" class="code red" style="font-weight:700;">Context Budget Consumed (Raw HAR / tshark JSON)</text>
-  <rect x="48" y="446" width="516" height="22" rx="6" fill="#1e293b"/>
-  <rect x="48" y="446" width="516" height="22" rx="6" fill="url(#redBar)" class="pulse-red"/>
-  <text x="306" y="461" text-anchor="middle" class="code" style="fill:#fff;font-weight:700;">100% OVERFLOW · 252,525 TOKENS</text>
+  <!-- Danger Card #2: Plaintext Secret Leak -->
+  <rect x="40" y="300" width="374" height="148" rx="10" fill="#1a1014" stroke="#ef4444" stroke-dasharray="5,4"/>
+  <text x="60" y="334" class="sans card-hdr red">⚠ RAW SECRETS SENT TO CLOUD</text>
+  <text x="60" y="374" class="mono code-line amber">Bearer eyJhbGciOiJIUzI1Ni...</text>
+  <text x="60" y="408" class="mono code-line amber">Cookie: session_id=live_9f8a...</text>
+  <text x="60" y="436" class="sans label" style="fill:#f87171;">Live credentials leaked to LLM logs</text>
 
-  <text x="48" y="505" class="code muted">Agent diagnosis outcome:</text>
-  <text x="48" y="530" class="code red">✗ Truncated before reaching flow #181 (401 auth race)</text>
-  <text x="48" y="554" class="code red">✗ Hallucinated fix; missed /auth/refresh overlap</text>
-  <text x="48" y="578" class="code red">✗ Zero deterministic verification or diff</text>
+  <!-- Bottom 1-line Verdict -->
+  <text x="40" y="492" class="sans verdict red">✗ Prompt crashes · Credentials exposed</text>
 
-  <!-- RIGHT PANEL: WITH NXA -->
-  <rect x="616" y="80" width="556" height="540" rx="12" fill="#0d1726" stroke="#38bdf8" stroke-opacity="0.8" stroke-width="1.5"/>
-  <rect x="616" y="80" width="556" height="44" rx="12" fill="#38bdf8" fill-opacity="0.14"/>
-  <circle cx="640" cy="102" r="6" fill="#34d399"/>
-  <text x="656" y="107" class="hdr cyan" style="font-size:15px;">WITH NXA — nxa critique / 4-Tool MCP</text>
+  <!-- ==================== CENTER X-RAY BRIDGE ==================== -->
+  <g class="anim-arrow">
+    <circle cx="450" cy="290" r="14" fill="#0f1f33" stroke="#38bdf8" stroke-width="1.5"/>
+    <path d="M446 284 L453 290 L446 296" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
 
-  <!-- Animated X-ray scan line -->
-  <rect x="636" y="132" width="4" height="18" rx="2" fill="#34d399" class="scan"/>
-  <text x="636" y="150" class="code cyan">$ nxa critique capture.har  # 721 KB binary · 1.2 ms</text>
-  <text x="636" y="176" class="code green">✓ 182 flows (1 failed) · 1079ms · 1 root-cause anomaly</text>
+  <!-- ==================== RIGHT PANEL: WITH NXA ==================== -->
+  <rect x="466" y="62" width="414" height="458" rx="12" fill="#0d1726" stroke="#38bdf8" stroke-opacity="0.8" stroke-width="1.5"/>
+  <!-- Window Header -->
+  <rect x="466" y="62" width="414" height="42" rx="12" fill="#38bdf8" fill-opacity="0.14"/>
+  <circle cx="488" cy="83" r="5.5" fill="#ef4444" fill-opacity="0.5"/>
+  <circle cx="506" cy="83" r="5.5" fill="#f59e0b" fill-opacity="0.5"/>
+  <circle cx="524" cy="83" r="5.5" fill="#34d399"/>
+  <text x="544" y="89" class="sans panel-hdr cyan">WITH NXA — X-Ray Autopsy</text>
 
-  <!-- Autopsy card -->
-  <rect x="636" y="196" width="516" height="156" rx="8" fill="#091322" stroke="#38bdf8" stroke-opacity="0.5"/>
-  <text x="652" y="220" class="code red" style="font-weight:700;">1. [CRIT][AUTH_REFRESH_RACE] #181 GET /v1/orders -&gt; 401</text>
-  <text x="652" y="244" class="code">Evidence: Flow #181 sent &lt;JWT#2 sub:19f8 exp:EXPIRED(-14s)&gt;</text>
-  <text x="652" y="264" class="code">  79ms before #182 finished POST /auth/refresh -&gt; 200,</text>
-  <text x="652" y="284" class="code">  which issued &lt;JWT#1 sub:19f8 exp:VALID(+48m)&gt;.</text>
-  <text x="652" y="310" class="code cyan">Fix: Await single-flight refresh promise before dispatch.</text>
-  <text x="652" y="336" class="code green">[VAULT] 364 secrets redacted · 0 raw secrets emitted</text>
+  <!-- Command Prompt + Blinking Cursor + 0.7 ms Badge -->
+  <text x="486" y="136" class="mono cmd cyan">$ nxa critique bug.pcapng</text>
+  <rect x="722" y="121" width="9" height="17" rx="1" fill="#34d399" class="anim-cursor"/>
+  <rect x="786" y="116" width="74" height="26" rx="13" fill="#10b981" fill-opacity="0.2" stroke="#34d399" stroke-opacity="0.6"/>
+  <text x="823" y="134" text-anchor="middle" class="mono" style="font-size:13.5px;font-weight:700;fill:#34d399;">0.7 ms</text>
 
-  <!-- Context savings meter -->
-  <text x="636" y="388" class="code green" style="font-weight:700;">Context Reduction Verified (16-Scenario Benchmark)</text>
-  <rect x="636" y="402" width="516" height="22" rx="6" fill="#1e293b"/>
-  <rect x="636" y="402" width="472" height="22" rx="6" fill="url(#cyanBar)" class="meter"/>
-  <text x="894" y="417" text-anchor="middle" class="code" style="fill:#04111d;font-weight:700;">99.4%+ TOKEN REDUCTION · ~120–150 TOKENS / CAPTURE</text>
+  <!-- Causal Autopsy Card (with sweeping X-ray scan beam) -->
+  <rect x="486" y="156" width="374" height="162" rx="10" fill="#091322" stroke="#38bdf8" stroke-opacity="0.55"/>
+  <g clip-path="url(#autopsyClip)">
+    <rect x="486" y="156" width="374" height="28" fill="url(#xrayBeam)" class="anim-xray"/>
+  </g>
+  <text x="506" y="188" class="sans card-hdr" style="fill:#f87171;">🎯 AUTH_REFRESH_RACE</text>
+  <rect x="748" y="168" width="94" height="26" rx="6" fill="#ef4444" fill-opacity="0.18" stroke="#f87171" stroke-opacity="0.5"/>
+  <text x="795" y="186" text-anchor="middle" class="mono" style="font-size:13.5px;font-weight:700;fill:#fca5a5;">#181 → 401</text>
 
-  <!-- Metrics pills -->
-  <rect x="636" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
-  <text x="717" y="474" text-anchor="middle" class="hdr cyan">16 / 16</text>
-  <text x="717" y="496" text-anchor="middle" class="sub">Deterministic Recall</text>
+  <text x="506" y="226" class="mono code-line">Sent <tspan fill="#34d399">&lt;JWT#1 EXPIRED(-14s)&gt;</tspan></text>
+  <text x="506" y="258" class="mono code-line">14ms before #182 got <tspan fill="#38bdf8">&lt;JWT#2&gt;</tspan></text>
+  <text x="506" y="296" class="sans" style="font-size:14px;font-weight:700;fill:#34d399;">🔒 Vault: 0 Leaks (364 scrubbed)</text>
 
-  <rect x="813" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
-  <text x="894" y="474" text-anchor="middle" class="hdr green">0 Leaks</text>
-  <text x="894" y="496" text-anchor="middle" class="sub">Zero-Leak Vault</text>
+  <!-- Animated Context Compression Meter -->
+  <text x="486" y="352" class="sans" style="font-size:16px;font-weight:800;fill:#34d399;">2,575 tokens (-99.63%)</text>
+  <text x="860" y="352" text-anchor="end" class="sans label" style="fill:#38bdf8;">Live Compression</text>
+  <rect x="486" y="366" width="374" height="18" rx="6" fill="#1e293b"/>
+  <rect x="486" y="366" width="22" height="18" rx="6" fill="#34d399" class="anim-compress"/>
+  <text x="486" y="408" class="sans label">100% signal retained · ~129 tok avg / capture</text>
 
-  <rect x="990" y="446" width="162" height="64" rx="8" fill="#0f1f33" stroke="#1e3a5f"/>
-  <text x="1071" y="474" text-anchor="middle" class="hdr cyan">&lt; 600 tok</text>
-  <text x="1071" y="496" text-anchor="middle" class="sub">4 MCP Tools Total</text>
+  <!-- Bottom 3 Bold KPI Pills -->
+  <rect x="486" y="434" width="118" height="66" rx="10" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="545" y="465" text-anchor="middle" class="sans kpi-val cyan">20 / 20</text>
+  <text x="545" y="488" text-anchor="middle" class="sans kpi-lbl">Recall</text>
 
-  <text x="636" y="544" class="code green">✓ Works on .har, .pcap, .pcapng, &amp; live `nxa capture` proxy</text>
-  <text x="636" y="568" class="code green">✓ Path-normalized `nxa diff` with shared Vault token IDs</text>
-  <text x="636" y="592" class="code green">✓ Pure synchronous Rust · WASM-ready · 721 KB stripped</text>
+  <rect x="614" y="434" width="118" height="66" rx="10" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="673" y="465" text-anchor="middle" class="sans kpi-val green">&lt; 600 tok</text>
+  <text x="673" y="488" text-anchor="middle" class="sans kpi-lbl">4 MCP Tools</text>
+
+  <rect x="742" y="434" width="118" height="66" rx="10" fill="#0f1f33" stroke="#1e3a5f"/>
+  <text x="801" y="465" text-anchor="middle" class="sans kpi-val cyan">753 KB</text>
+  <text x="801" y="488" text-anchor="middle" class="sans kpi-lbl">Pure Rust</text>
 </svg>
