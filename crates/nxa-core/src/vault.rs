@@ -283,14 +283,24 @@ impl SecretVault {
                     let kl = k.to_ascii_lowercase();
                     if SENSITIVE_KEYS.contains(&kl.as_str()) {
                         if let Some(s) = v.as_str() {
-                            let fp = if is_jwt(s) {
-                                self.fingerprint_jwt(s, now_sec)
-                            } else {
-                                self.fingerprint_secret(&kl, s)
-                            };
-                            tokens.push(fp.clone());
-                            *v = serde_json::Value::String(fp);
-                            continue;
+                            // Preserve non-secret SCREAMING_SNAKE_CASE error codes (e.g. GraphQL extensions.code = "TENANT_MISMATCH")
+                            let is_error_enum_code = kl == "code"
+                                && !s.is_empty()
+                                && s.len() <= 48
+                                && s.chars().all(|c| {
+                                    c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
+                                })
+                                && s.chars().any(|c| c.is_ascii_uppercase());
+                            if !is_error_enum_code {
+                                let fp = if is_jwt(s) {
+                                    self.fingerprint_jwt(s, now_sec)
+                                } else {
+                                    self.fingerprint_secret(&kl, s)
+                                };
+                                tokens.push(fp.clone());
+                                *v = serde_json::Value::String(fp);
+                                continue;
+                            }
                         }
                     }
                     self.scrub_json_value(v, now_sec, tokens);

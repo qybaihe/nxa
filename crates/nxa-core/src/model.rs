@@ -7,6 +7,7 @@ pub enum CaptureFormat {
     Pcap,
     Pcapng,
     Jsonl,
+    PlaywrightZip,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -119,6 +120,8 @@ pub struct Flow {
     pub payload_fault: Option<PayloadFault>,
     pub grpc_status: Option<String>,
     pub ws_close_code: Option<u16>,
+    #[serde(default)]
+    pub ws_error: Option<String>,
     /// Fingerprints of auth tokens sent in this request (e.g. "<JWT#1 sub:8f2a exp:EXPIRED(-14s)>")
     pub req_tokens: Vec<String>,
     /// Fingerprints of auth tokens issued in this response (Set-Cookie / JSON access_token)
@@ -158,6 +161,9 @@ impl Flow {
     }
 
     pub fn has_silent_fault(&self) -> bool {
+        if self.ws_error.is_some() {
+            return true;
+        }
         if let Some(ref gs) = self.grpc_status {
             if gs != "0" {
                 return true;

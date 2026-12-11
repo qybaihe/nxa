@@ -47,6 +47,7 @@ fn sample_capture() -> Capture {
         payload_fault: None,
         grpc_status: None,
         ws_close_code: None,
+        ws_error: None,
         req_tokens: vec!["<BEARER#1>".into()],
         res_tokens: Vec::new(),
     };

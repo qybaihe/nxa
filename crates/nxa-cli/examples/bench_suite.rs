@@ -667,11 +667,219 @@ fn build_scenarios() -> Vec<Scenario> {
             format: "HAR",
             expected: AnomalyKind::HappyEyeballsIpv6FallbackStall,
             bytes: wrap_har(entries),
-            planted_secrets: vec![valid_jwt, api_key.to_string()],
+            planted_secrets: vec![valid_jwt.clone(), api_key.to_string()],
+        });
+    }
+
+    // 21. PLAYWRIGHT_TRACE_ZIP (GraphQL Silent 200 inside .zip)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 910),
+            "time": 28.0,
+            "request": {
+                "method": "POST",
+                "url": "https://app.example.test/graphql",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 48
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 76, "text": r#"{"data":null,"errors":[{"message":"Tenant mismatch","extensions":{"code":"TENANT_MISMATCH"}}]}"#},
+                "bodySize": 76
+            },
+            "timings": {"wait": 28}
+        }));
+        let mut ndjson = String::new();
+        for e in entries {
+            ndjson.push_str(&format!(
+                "{{\"type\":\"resource-snapshot\",\"snapshot\":{}}}\n",
+                e
+            ));
+        }
+        scenarios.push(Scenario {
+            name: "21_playwright_trace_zip",
+            format: "ZIP",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_zip_single("trace.network", ndjson.as_bytes()),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 22. HAR_WEBSOCKET_ERROR_FRAME (_webSocketMessages)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 920),
+            "time": 110.0,
+            "request": {
+                "method": "GET",
+                "url": "wss://rt.example.test/socket",
+                "httpVersion": "HTTP/1.1",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 101,
+                "statusText": "Switching Protocols",
+                "headers": [],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "_webSocketMessages": [
+                {"type": "send", "opcode": 1, "data": format!("{{\"token\":\"{api_key}\"}}")},
+                {"type": "receive", "opcode": 1, "data": "{\"error\":\"token_expired\",\"code\":\"WS_AUTH_DROP\"}"}
+            ],
+            "timings": {"wait": 110}
+        }));
+        scenarios.push(Scenario {
+            name: "22_har_websocket_error",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 23. PLAYWRIGHT_ZIP_REDIRECT_STRIP
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 930),
+            "time": 14.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/v1/sync",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 16
+            },
+            "response": {
+                "status": 307,
+                "statusText": "Temporary Redirect",
+                "headers": [{"name": "Location", "value": "https://eu.example.test/v1/sync"}],
+                "content": {"size": 0, "text": ""},
+                "bodySize": 0
+            },
+            "timings": {"wait": 14}
+        }));
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 955),
+            "time": 19.0,
+            "request": {
+                "method": "POST",
+                "url": "https://eu.example.test/v1/sync",
+                "httpVersion": "HTTP/2.0",
+                "headers": [],
+                "bodySize": 16
+            },
+            "response": {
+                "status": 403,
+                "statusText": "Forbidden",
+                "headers": [],
+                "content": {"size": 24, "text": "{\"error\":\"missing_auth\"}"},
+                "bodySize": 24
+            },
+            "timings": {"wait": 19}
+        }));
+        scenarios.push(Scenario {
+            name: "23_zip_redirect_strip",
+            format: "ZIP",
+            expected: AnomalyKind::RedirectAuthStrip,
+            bytes: wrap_zip_single("capture.har", &wrap_har(entries)),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 24. SANITIZE_HAR_ROUNDTRIP (Zero-Leak Vault verification on sanitized HAR)
+    {
+        let mut entries = noisy_har_entries(120, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 970),
+            "time": 25.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/graphql",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 32
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 45, "text": r#"{"errors":[{"message":"sanitize_check"}]}"#},
+                "bodySize": 45
+            },
+            "timings": {"wait": 25}
+        }));
+        let raw_har = wrap_har(entries);
+        let cap = parse_capture(&raw_har).unwrap();
+        let clean_har = nxa_core::export_sanitized_har(&cap);
+        scenarios.push(Scenario {
+            name: "24_sanitize_roundtrip",
+            format: "HAR",
+            expected: AnomalyKind::SilentHttp200Fault,
+            bytes: clean_har.into_bytes(),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
         });
     }
 
     scenarios
+}
+
+fn wrap_zip_single(filename: &str, data: &[u8]) -> Vec<u8> {
+    use flate2::write::DeflateEncoder;
+    use flate2::Compression;
+    use std::io::Write;
+    let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+    enc.write_all(data).unwrap();
+    let comp = enc.finish().unwrap();
+    let name = filename.as_bytes();
+    let mut z = Vec::new();
+    z.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04]);
+    z.extend_from_slice(&20u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&8u16.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+    z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(name);
+    z.extend_from_slice(&comp);
+    let cd_off = z.len() as u32;
+    z.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
+    z.extend_from_slice(&20u16.to_le_bytes());
+    z.extend_from_slice(&20u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&8u16.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(&(comp.len() as u32).to_le_bytes());
+    z.extend_from_slice(&(data.len() as u32).to_le_bytes());
+    z.extend_from_slice(&(name.len() as u16).to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(&0u32.to_le_bytes());
+    z.extend_from_slice(name);
+    let cd_size = (z.len() as u32) - cd_off;
+    z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z.extend_from_slice(&1u16.to_le_bytes());
+    z.extend_from_slice(&1u16.to_le_bytes());
+    z.extend_from_slice(&cd_size.to_le_bytes());
+    z.extend_from_slice(&cd_off.to_le_bytes());
+    z.extend_from_slice(&0u16.to_le_bytes());
+    z
 }
 
 fn write_bg_pcap_packets<W: Write>(writer: &mut PcapWriter<W>, pairs: usize) {
@@ -1135,6 +1343,6 @@ fn main() {
         overall_red
     );
 
-    assert_eq!(passed, scenarios.len(), "Expected 20/20 recall");
+    assert_eq!(passed, scenarios.len(), "Expected 24/24 recall");
     assert_eq!(leaked, 0, "Expected 0 leaked secrets");
 }

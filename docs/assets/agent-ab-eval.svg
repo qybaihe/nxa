@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 440" width="900" height="440" role="img" aria-label="Blind Subagent A/B Empirical Study: Control Without NXA vs Treatment With NXA">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#111b2e"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="900" height="440" rx="18" fill="url(#bg)"/>
+  <rect x="1" y="1" width="898" height="438" rx="17" fill="none" stroke="#1e293b" stroke-width="2"/>
+
+  <!-- Header -->
+  <text x="36" y="48" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="24" font-weight="700">Blind Subagent A/B Study (n = 12 Live Agents, 6 Incidents)</text>
+  <text x="36" y="74" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">Control (Python / jq / shell, no nxa) vs Treatment (nxa v1.1.0) across HAR, .har.gz, PCAPNG, and Playwright trace.zip</text>
+
+  <!-- KPI Cards Row -->
+  <!-- Card 1: Accuracy -->
+  <rect x="36" y="98" width="196" height="106" rx="12" fill="#132038" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="54" y="124" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="600">Root-Cause Accuracy</text>
+  <text x="54" y="164" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="800">6 / 6</text>
+  <text x="54" y="188" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">100% both arms</text>
+
+  <!-- Card 2: Tool Calls -->
+  <rect x="248" y="98" width="196" height="106" rx="12" fill="#132038" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="266" y="124" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="600">Total Tool Calls</text>
+  <text x="266" y="164" fill="#38bdf8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="800">25 vs 31</text>
+  <text x="266" y="188" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">-19.4% fewer calls</text>
+
+  <!-- Card 3: Capture Bytes -->
+  <rect x="460" y="98" width="196" height="106" rx="12" fill="#132038" stroke="#1e3a5f" stroke-width="1.5"/>
+  <text x="478" y="124" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="600">Capture Bytes Read</text>
+  <text x="478" y="164" fill="#38bdf8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="800">4.1 vs 5.6 KB</text>
+  <text x="478" y="188" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">-26.6% less context</text>
+
+  <!-- Card 4: Secrets Leaked -->
+  <rect x="672" y="98" width="192" height="106" rx="12" fill="#132038" stroke="#059669" stroke-width="2"/>
+  <text x="690" y="124" fill="#94a3b8" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="600">Raw Secrets Leaked</text>
+  <text x="690" y="164" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="28" font-weight="800">0 vs 7</text>
+  <text x="690" y="188" fill="#34d399" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="600">100% Zero-Leak Vault</text>
+
+  <!-- Bar Comparison Section -->
+  <rect x="36" y="226" width="828" height="182" rx="12" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="56" y="256" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="700">Metric Comparison (Control Without NXA vs Treatment With NXA)</text>
+
+  <!-- Legend -->
+  <rect x="600" y="242" width="14" height="14" rx="3" fill="#f87171"/>
+  <text x="622" y="254" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">Control (No NXA)</text>
+  <rect x="756" y="242" width="14" height="14" rx="3" fill="#34d399"/>
+  <text x="778" y="254" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14">With NXA</text>
+
+  <!-- Row 1: Secrets Leaked -->
+  <text x="56" y="298" fill="#e2e8f0" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="15" font-weight="600">Secrets Leaked</text>
+  <rect x="230" y="280" width="490" height="14" rx="4" fill="#f87171"/>
+  <text x="732" y="292" fill="#fca5a5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">7 plaintext</text>
+  <rect x="230" y="298" width="8" height="14" rx="4" fill="#34d399"/>
+  <text x="248" y="310" fill="#6ee7b7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">0 plaintext</text>
+
+  <!-- Row 2: Tool Calls -->
+  <text x="56" y="346" fill="#e2e8f0" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="15" font-weight="600">Tool Calls (6 tasks)</text>
+  <rect x="230" y="328" width="490" height="14" rx="4" fill="#f87171"/>
+  <text x="732" y="340" fill="#fca5a5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">31 calls</text>
+  <rect x="230" y="346" width="395" height="14" rx="4" fill="#34d399"/>
+  <text x="636" y="358" fill="#6ee7b7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">25 calls</text>
+
+  <!-- Row 3: Context Bytes -->
+  <text x="56" y="394" fill="#e2e8f0" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="15" font-weight="600">Capture Bytes</text>
+  <rect x="230" y="376" width="490" height="14" rx="4" fill="#f87171"/>
+  <text x="732" y="388" fill="#fca5a5" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">5,583 B</text>
+  <rect x="230" y="394" width="360" height="14" rx="4" fill="#34d399"/>
+  <text x="602" y="406" fill="#6ee7b7" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="14" font-weight="700">4,100 B</text>
+</svg>

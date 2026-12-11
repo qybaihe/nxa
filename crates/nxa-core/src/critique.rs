@@ -65,7 +65,7 @@ pub fn format_critique(report: &CritiqueReport) -> String {
             Severity::Medium => "MED",
         };
         let flow_ref = match a.primary_flow_id {
-            Some(id) => format!(" #{}", id),
+            Some(id) => format!(" @f{}", id),
             None => String::new(),
         };
         out.push_str(&format!(
@@ -88,6 +88,9 @@ pub fn format_critique(report: &CritiqueReport) -> String {
         report.vault.cookie_count,
         report.vault.secret_count
     ));
+    if let Some(first_id) = report.anomalies.iter().find_map(|a| a.primary_flow_id) {
+        out.push_str(&format!("Drill down: nxa inspect @f{first_id} <file>\n"));
+    }
 
     out
 }
@@ -304,6 +307,24 @@ fn detect_cors_preflight_failure(flows: &[Flow], out: &mut Vec<Anomaly>) {
 // 4. SILENT_HTTP200_FAULT
 fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
     for f in flows {
+        if let Some(ref ws_err) = f.ws_error {
+            out.push(Anomaly {
+                kind: AnomalyKind::SilentHttp200Fault,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!(
+                    "WebSocket mid-session error frame on {} {}",
+                    f.method, f.path
+                ),
+                evidence: format!(
+                    "Flow #{} received WebSocket error payload: {}.",
+                    f.id, ws_err
+                ),
+                fix_hint: "Inspect the WebSocket auth/session lifecycle and handle mid-session error frames with reconnect + token refresh.".to_string(),
+            });
+            continue;
+        }
         if let Some(code) = f.ws_close_code {
             if code >= 1002 {
                 out.push(Anomaly {

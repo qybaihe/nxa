@@ -287,6 +287,7 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
                 payload_fault: None,
                 grpc_status: None,
                 ws_close_code: None,
+                ws_error: None,
                 req_tokens: Vec::new(),
                 res_tokens: Vec::new(),
             });
@@ -345,6 +346,7 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
                 payload_fault: None,
                 grpc_status: None,
                 ws_close_code: None,
+                ws_error: None,
                 req_tokens: Vec::new(),
                 res_tokens: Vec::new(),
             });
@@ -414,6 +416,7 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
                 payload_fault: None,
                 grpc_status: None,
                 ws_close_code: None,
+                ws_error: None,
                 req_tokens: Vec::new(),
                 res_tokens: Vec::new(),
             });
@@ -462,6 +465,7 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
                     payload_fault: ex.payload_fault,
                     grpc_status: ex.grpc_status,
                     ws_close_code: ex.ws_close_code,
+                    ws_error: None,
                     req_tokens: ex.req_tokens,
                     res_tokens: ex.res_tokens,
                 });
@@ -500,6 +504,7 @@ pub fn parse_pcap(bytes: &[u8], is_pcapng: bool, vault: &mut SecretVault) -> Res
                 payload_fault: None,
                 grpc_status: None,
                 ws_close_code: None,
+                ws_error: None,
                 req_tokens: Vec::new(),
                 res_tokens: Vec::new(),
             });

@@ -215,16 +215,19 @@ pub fn eval_query(capture: &Capture, expr: &str) -> Result<QueryOutput> {
                 flows.len(),
                 capture.flows.len()
             );
-            for f in flows {
+            for f in &flows {
                 let tok = f
                     .req_tokens
                     .first()
                     .map(|t| format!(" {t}"))
                     .unwrap_or_default();
                 out.push_str(&format!(
-                    "  #{:<4} {:<6} {:<3} {:>6.0}ms  {}{}{}\n",
+                    "  @f{:<4} {:<6} {:<3} {:>6.0}ms  {}{}{}\n",
                     f.id, f.method, f.status, f.duration_ms, f.host, f.path, tok
                 ));
+            }
+            if let Some(first) = flows.first() {
+                out.push_str(&format!("Drill down: nxa inspect @f{} <file>\n", first.id));
             }
             Ok(QueryOutput {
                 text: out,
@@ -301,6 +304,16 @@ fn apply_stages<'a>(capture: &'a Capture, flows: &mut Vec<&'a Flow>, stages: &[S
                 });
             }
             Stage::Limit(n) => flows.truncate(*n),
+            Stage::Tail(n) => {
+                if flows.len() > *n {
+                    let keep_from = flows.len() - *n;
+                    flows.drain(0..keep_from);
+                }
+            }
+            Stage::Grep(pat) => {
+                let needle = pat.to_ascii_lowercase();
+                flows.retain(|f| flow_matches_grep(f, &needle));
+            }
             Stage::GroupBy(_) | Stage::Curl => {}
         }
     }
@@ -438,4 +451,41 @@ fn token_inner_to_env(inner: &str) -> Option<String> {
         })
         .collect();
     Some(format!("$NXA_{}_{}", normalized, id))
+}
+
+fn flow_matches_grep(f: &Flow, needle: &str) -> bool {
+    if f.method.to_ascii_lowercase().contains(needle)
+        || f.url_display().to_ascii_lowercase().contains(needle)
+        || f.status.to_string().contains(needle)
+        || f.status_text.to_ascii_lowercase().contains(needle)
+    {
+        return true;
+    }
+    if f.req_headers.iter().any(|h| {
+        h.name.to_ascii_lowercase().contains(needle)
+            || h.value.to_ascii_lowercase().contains(needle)
+    }) {
+        return true;
+    }
+    if f.res_headers.iter().any(|h| {
+        h.name.to_ascii_lowercase().contains(needle)
+            || h.value.to_ascii_lowercase().contains(needle)
+    }) {
+        return true;
+    }
+    if f.req_body_preview
+        .as_deref()
+        .map(|b| b.to_ascii_lowercase().contains(needle))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    if f.res_body_preview
+        .as_deref()
+        .map(|b| b.to_ascii_lowercase().contains(needle))
+        .unwrap_or(false)
+    {
+        return true;
+    }
+    false
 }

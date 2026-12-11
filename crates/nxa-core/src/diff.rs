@@ -68,7 +68,8 @@ pub fn diff_captures(good: &Capture, bad: &Capture) -> DiffReport {
                     .copied()
                     .find(|f| f.is_failed())
                     .unwrap_or(b_flows[0]);
-                let status_regressed = g.status != b.status && (b.status >= 400 || b.status == 0);
+                let status_regressed = g.status != b.status
+                    && (b.status >= 400 || b.status == 0 || (g.status < 300 && b.status >= 300));
                 let dur_delta = b.duration_ms - g.duration_ms;
                 let timing_regressed = dur_delta >= 200.0 && b.duration_ms >= g.duration_ms * 2.0;
 
@@ -91,6 +92,24 @@ pub fn diff_captures(good: &Capture, bad: &Capture) -> DiffReport {
                     });
                 }
             }
+        }
+    }
+
+    // Also surface brand-new failing endpoints that only appeared in the bad capture (e.g. cross-host redirects)
+    for (endpoint, b_flows) in &bad_map {
+        if good_map.contains_key(endpoint) {
+            continue;
+        }
+        if let Some(b) = b_flows.iter().copied().find(|f| f.is_failed()) {
+            regressions.push(FlowRegression {
+                endpoint: endpoint.clone(),
+                good_status: None,
+                bad_status: Some(b.status),
+                good_duration_ms: None,
+                bad_duration_ms: Some(b.duration_ms),
+                timing_delta: Some("NEW FAILING in bad capture".to_string()),
+                header_diffs: Vec::new(),
+            });
         }
     }
 

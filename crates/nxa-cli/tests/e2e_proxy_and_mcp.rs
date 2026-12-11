@@ -132,7 +132,7 @@ fn e2e_mcp_stdio_roundtrip() {
     assert!(r4["result"]["content"][0]["text"]
         .as_str()
         .unwrap()
-        .contains("#1"));
+        .contains("@f1"));
 
     // 6. tools/call diff
     let r5 = send_recv(

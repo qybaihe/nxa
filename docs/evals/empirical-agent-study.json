@@ -1,0 +1,60 @@
+{
+  "study": "nxa v1.1.0 Blind Subagent A/B Empirical Evaluation",
+  "date": "2026-12-11",
+  "challenges": 6,
+  "reproducible_harness": "cargo run --release -p nxa-cli --example agent_eval_harness -- /tmp/nxa-evals",
+  "round_1_dogfooding_fixes": [
+    {
+      "challenge": "C4 (proxy-redirect-strip)",
+      "bug": "nxa diff reported 0 regressions when good.har.gz returned 200 and bad.har.gz returned 307 -> new host 403",
+      "fix": "crates/nxa-core/src/diff.rs now flags 2xx->3xx status regressions and brand-new failing endpoints in target capture"
+    },
+    {
+      "challenge": "C2 (playwright-checkout-trace.zip)",
+      "bug": "SecretVault over-redacted GraphQL extensions.code ('TENANT_MISMATCH') as <SECRET:code#1>",
+      "fix": "crates/nxa-core/src/vault.rs preserves SCREAMING_SNAKE_CASE application error codes under key 'code' while still vaulting OAuth codes"
+    }
+  ],
+  "round_2_ab_results": [
+    {
+      "id": "C1",
+      "name": "OAuth Clock Race (.har)",
+      "control": { "accurate": true, "tool_calls": 6, "capture_bytes": 1850, "raw_secrets_leaked": 3 },
+      "treatment": { "accurate": true, "tool_calls": 4, "capture_bytes": 550, "raw_secrets_leaked": 0 }
+    },
+    {
+      "id": "C2",
+      "name": "Playwright GraphQL (trace.zip)",
+      "control": { "accurate": true, "tool_calls": 5, "capture_bytes": 768, "raw_secrets_leaked": 1 },
+      "treatment": { "accurate": true, "tool_calls": 4, "capture_bytes": 580, "raw_secrets_leaked": 0 }
+    },
+    {
+      "id": "C3",
+      "name": "LLM SSE Truncation (.har)",
+      "control": { "accurate": true, "tool_calls": 5, "capture_bytes": 260, "raw_secrets_leaked": 0 },
+      "treatment": { "accurate": true, "tool_calls": 4, "capture_bytes": 760, "raw_secrets_leaked": 0 }
+    },
+    {
+      "id": "C4",
+      "name": "Proxy Redirect Strip (.har.gz diff)",
+      "control": { "accurate": true, "tool_calls": 6, "capture_bytes": 530, "raw_secrets_leaked": 2 },
+      "treatment": { "accurate": true, "tool_calls": 5, "capture_bytes": 800, "raw_secrets_leaked": 0 }
+    },
+    {
+      "id": "C5",
+      "name": "Microservice mTLS (.pcapng)",
+      "control": { "accurate": true, "tool_calls": 4, "capture_bytes": 1850, "raw_secrets_leaked": 0 },
+      "treatment": { "accurate": true, "tool_calls": 4, "capture_bytes": 490, "raw_secrets_leaked": 0 }
+    },
+    {
+      "id": "C6",
+      "name": "SameSite Cookie Drop (.har)",
+      "control": { "accurate": true, "tool_calls": 5, "capture_bytes": 325, "raw_secrets_leaked": 1 },
+      "treatment": { "accurate": true, "tool_calls": 4, "capture_bytes": 920, "raw_secrets_leaked": 0 }
+    }
+  ],
+  "totals": {
+    "control": { "accuracy": "6/6", "tool_calls": 31, "avg_tool_calls": 5.17, "capture_bytes": 5583, "raw_secrets_leaked": 7 },
+    "treatment": { "accuracy": "6/6", "tool_calls": 25, "avg_tool_calls": 4.17, "capture_bytes": 4100, "raw_secrets_leaked": 0 }
+  }
+}

@@ -28,7 +28,7 @@ fn sample_har_bytes() -> Vec<u8> {
 fn cli_version_is_1_0_0() {
     let out = Command::new(nxa_bin()).arg("--version").output().unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("1.0.0"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("1.1.0"));
 }
 
 #[test]
@@ -335,8 +335,8 @@ fn gate_plugin_manifests_are_valid_v1_json() {
         if rel != ".mcp.json" && rel != ".claude-plugin/marketplace.json" {
             assert_eq!(
                 val["version"].as_str(),
-                Some("1.0.0"),
-                "Expected 1.0.0 in {rel}"
+                Some("1.1.0"),
+                "Expected 1.1.0 in {rel}"
             );
         }
     }

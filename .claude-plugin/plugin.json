@@ -1,6 +1,6 @@
 {
   "name": "nxa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Network X-ray Anything — < 1 MB pure-Rust headless network forensics & API root-cause engine for AI agents (12 causal detectors, Zero-Leak Vault, HAR/PCAP/PCAPNG/JSONL/GZ)",
   "author": {
     "name": "qybaihe",

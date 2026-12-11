@@ -15,7 +15,7 @@ struct HarLog {
 }
 
 #[derive(Deserialize)]
-struct HarEntry {
+pub(crate) struct HarEntry {
     #[serde(rename = "startedDateTime", default)]
     started_date_time: String,
     #[serde(default)]
@@ -26,6 +26,22 @@ struct HarEntry {
     server_ip_address: Option<String>,
     #[serde(default)]
     timings: Option<HarTimings>,
+    #[serde(rename = "_webSocketMessages", default)]
+    ws_messages: Vec<HarWsMessage>,
+}
+
+#[derive(Deserialize)]
+struct HarWsMessage {
+    #[serde(rename = "type", default)]
+    msg_type: String,
+    #[serde(default)]
+    data: String,
+    #[serde(default)]
+    #[allow(dead_code)]
+    opcode: Option<u8>,
+    #[serde(default)]
+    #[allow(dead_code)]
+    time: Option<f64>,
 }
 
 #[derive(Deserialize)]
@@ -94,9 +110,20 @@ struct HarTimings {
 pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
     let root: HarRoot =
         serde_json::from_slice(bytes).map_err(|e| NxaError::HarParse(e.to_string()))?;
+    Ok(parse_har_entries(
+        root.log.entries,
+        CaptureFormat::Har,
+        vault,
+    ))
+}
 
-    let mut parsed_times: Vec<(i64, f64)> = Vec::with_capacity(root.log.entries.len());
-    for entry in &root.log.entries {
+pub(crate) fn parse_har_entries(
+    entries: Vec<HarEntry>,
+    format: CaptureFormat,
+    vault: &mut SecretVault,
+) -> Capture {
+    let mut parsed_times: Vec<(i64, f64)> = Vec::with_capacity(entries.len());
+    for entry in &entries {
         let (sec, ms_frac) = parse_iso8601_unix(&entry.started_date_time).unwrap_or((0, 0.0));
         parsed_times.push((sec, (sec as f64) * 1000.0 + ms_frac));
     }
@@ -108,8 +135,8 @@ pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
         .fold(f64::INFINITY, f64::min);
     let base_ms = if min_ms.is_finite() { min_ms } else { 0.0 };
 
-    let mut flows = Vec::with_capacity(root.log.entries.len());
-    for (idx, entry) in root.log.entries.into_iter().enumerate() {
+    let mut flows = Vec::with_capacity(entries.len());
+    for (idx, entry) in entries.into_iter().enumerate() {
         let (ts_sec, abs_ms) = parsed_times[idx];
         let started_ms = if abs_ms > 0.0 {
             (abs_ms - base_ms).max(0.0)
@@ -163,7 +190,7 @@ pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
             truncate_preview(sb, 512)
         });
 
-        let (res_body_raw_len, res_body_preview) = match entry.response.content {
+        let (res_body_raw_len, mut res_body_preview) = match entry.response.content {
             Some(c) => {
                 let actual_len = c
                     .text
@@ -179,6 +206,39 @@ pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
             }
             None => (entry.response.body_size.max(0) as usize, None),
         };
+
+        let mut ws_error: Option<String> = None;
+        if !entry.ws_messages.is_empty() {
+            let mut ws_snippets = Vec::new();
+            for msg in &entry.ws_messages {
+                let (scrubbed, toks) = vault.scrub_body(&msg.data, ts_sec);
+                if msg.msg_type.eq_ignore_ascii_case("send") {
+                    req_tokens.extend(toks);
+                } else {
+                    res_tokens.extend(toks);
+                    if ws_error.is_none() {
+                        ws_error = detect_ws_frame_error(&scrubbed);
+                    }
+                }
+                if ws_snippets.len() < 4 || detect_ws_frame_error(&scrubbed).is_some() {
+                    let dir = if msg.msg_type.eq_ignore_ascii_case("send") {
+                        "SEND"
+                    } else {
+                        "RECV"
+                    };
+                    ws_snippets.push(format!("[WS {dir}] {}", truncate_preview(scrubbed, 160)));
+                }
+            }
+            if !ws_snippets.is_empty() {
+                let joined = ws_snippets.join(" | ");
+                res_body_preview = Some(match res_body_preview {
+                    Some(existing) if !existing.is_empty() => {
+                        truncate_preview(format!("{existing}\n{joined}"), 1024)
+                    }
+                    _ => truncate_preview(joined, 1024),
+                });
+            }
+        }
 
         let payload_fault = if let Some(expected) = expected_content_length {
             if expected > 0 && res_body_preview.is_some() && res_body_raw_len < expected {
@@ -250,18 +310,46 @@ pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
             payload_fault,
             grpc_status,
             ws_close_code: None,
+            ws_error,
             req_tokens,
             res_tokens,
         });
     }
 
-    Ok(Capture {
-        format: CaptureFormat::Har,
+    Capture {
+        format,
         flows,
         dns_records: Vec::new(),
         tls_handshakes: Vec::new(),
         vault: vault.summary(),
-    })
+    }
+}
+
+fn detect_ws_frame_error(scrubbed: &str) -> Option<String> {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(scrubbed) {
+        if let Some(obj) = val.as_object() {
+            if let Some(err) = obj.get("error") {
+                if !err.is_null() && err.as_str().map(|s| !s.is_empty()).unwrap_or(true) {
+                    return Some(truncate_preview(err.to_string(), 120));
+                }
+            }
+            if let Some(t) = obj.get("type").and_then(|v| v.as_str()) {
+                let tl = t.to_ascii_lowercase();
+                if tl.contains("error") || tl.contains("auth_failed") || tl.contains("unauthorized")
+                {
+                    return Some(truncate_preview(scrubbed.to_string(), 120));
+                }
+            }
+        }
+    }
+    let lower = scrubbed.to_ascii_lowercase();
+    if lower.contains("token_expired")
+        || lower.contains("auth_drop")
+        || lower.contains("unauthorized")
+    {
+        return Some(truncate_preview(scrubbed.to_string(), 120));
+    }
+    None
 }
 
 fn clamp_timing(v: Option<f64>) -> f64 {
