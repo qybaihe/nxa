@@ -1,0 +1,25 @@
+{
+  "name": "nxa",
+  "version": "1.1.0",
+  "description": "Headless network forensics & API root-cause analysis for HAR, PCAP, PCAPNG, JSONL, .gz, and Playwright trace.zip captures with 12 deterministic causal detectors and Zero-Leak Secret Vault.",
+  "mcpServers": {
+    "nxa": {
+      "command": "nxa",
+      "args": ["mcp"]
+    }
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|View|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "nxa hook"
+          }
+        ]
+      }
+    ]
+  },
+  "contextFileName": "SKILL.md"
+}

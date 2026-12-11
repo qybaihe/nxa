@@ -36,6 +36,7 @@ fn base_flow(id: usize, method: &str, host: &str, path: &str, status: u16) -> Fl
         payload_fault: None,
         grpc_status: None,
         ws_close_code: None,
+        ws_error: None,
         req_tokens: Vec::new(),
         res_tokens: Vec::new(),
     }

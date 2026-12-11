@@ -46,6 +46,8 @@ pub enum Stage {
     Trace,
     Sort(SortKey),
     Limit(usize),
+    Tail(usize),
+    Grep(String),
     GroupBy(GroupKey),
     Curl,
 }
@@ -85,16 +87,10 @@ fn parse_source(s: &str) -> Result<Source> {
         "stats" => Ok(Source::Stats),
         _ => {
             if let Some(inner) = strip_call(s, "inspect") {
-                let id_str = inner.trim().trim_start_matches('#');
-                let id = id_str
-                    .parse::<usize>()
-                    .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{s}'")))?;
+                let id = parse_flow_id(inner, s)?;
                 Ok(Source::Inspect(id))
             } else if let Some(inner) = strip_call(s, "curl") {
-                let id_str = inner.trim().trim_start_matches('#');
-                let id = id_str
-                    .parse::<usize>()
-                    .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{s}'")))?;
+                let id = parse_flow_id(inner, s)?;
                 Ok(Source::Curl(id))
             } else {
                 Err(NxaError::InvalidQuery(format!("unknown source '{s}'")))
@@ -103,7 +99,33 @@ fn parse_source(s: &str) -> Result<Source> {
     }
 }
 
-fn parse_stage(s: &str) -> Result<Stage> {
+fn parse_flow_id(inner: &str, full: &str) -> Result<usize> {
+    let t = inner.trim();
+    let stripped = t
+        .strip_prefix("@f")
+        .or_else(|| t.strip_prefix("@F"))
+        .or_else(|| t.strip_prefix('#'))
+        .unwrap_or(t);
+    stripped
+        .parse::<usize>()
+        .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{full}'")))
+}
+
+fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
+    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+        Some(&s[prefix.len()..])
+    } else {
+        None
+    }
+}
+
+fn parse_stage(raw: &str) -> Result<Stage> {
+    let mut s = raw.trim();
+    if let Some(rest) = strip_prefix_ci(s, "where ") {
+        s = rest.trim();
+    } else if let Some(rest) = strip_prefix_ci(s, "filter ") {
+        s = rest.trim();
+    }
     let lower = s.to_ascii_lowercase();
     if lower == "failed" {
         return Ok(Stage::Failed);
@@ -174,12 +196,66 @@ fn parse_stage(s: &str) -> Result<Stage> {
             ))),
         };
     }
-    if let Some(inner) = strip_call(s, "limit").or_else(|| strip_call(s, "top")) {
+    if let Some(inner) = strip_call(s, "limit")
+        .or_else(|| strip_call(s, "top"))
+        .or_else(|| strip_call(s, "head"))
+    {
         let n = inner
             .trim()
             .parse::<usize>()
             .map_err(|_| NxaError::InvalidQuery(format!("invalid limit in '{s}'")))?;
         return Ok(Stage::Limit(n));
+    }
+    if let Some(inner) = strip_call(s, "tail") {
+        let n = inner
+            .trim()
+            .parse::<usize>()
+            .map_err(|_| NxaError::InvalidQuery(format!("invalid tail in '{s}'")))?;
+        return Ok(Stage::Tail(n));
+    }
+    if let Some(inner) = strip_call(s, "grep")
+        .or_else(|| strip_call(s, "search"))
+        .or_else(|| strip_call(s, "contains"))
+    {
+        return Ok(Stage::Grep(unquote(inner)));
+    }
+    // Forgiving infix expressions: `status == 401`, `status = 401`, `status >= 400`,
+    // `method == POST`, `host == api.example.com`, `path == /api`
+    if let Some(rest) = strip_prefix_ci(s, "status") {
+        let r = rest.trim();
+        let (op, num_str) = if let Some(n) = r.strip_prefix("==") {
+            (CmpOp::Eq, n)
+        } else if let Some(n) = r.strip_prefix(">=") {
+            (CmpOp::Ge, n)
+        } else if let Some(n) = r.strip_prefix("<=") {
+            (CmpOp::Le, n)
+        } else if let Some(n) = r.strip_prefix('>') {
+            (CmpOp::Gt, n)
+        } else if let Some(n) = r.strip_prefix('<') {
+            (CmpOp::Lt, n)
+        } else if let Some(n) = r.strip_prefix('=') {
+            (CmpOp::Eq, n)
+        } else {
+            return Err(NxaError::InvalidQuery(format!("unknown stage '{s}'")));
+        };
+        let code = num_str
+            .trim()
+            .parse::<u16>()
+            .map_err(|_| NxaError::InvalidQuery(format!("invalid status '{r}'")))?;
+        return Ok(Stage::Status(op, code));
+    }
+    for (field, ctor) in [("method", 0u8), ("host", 1u8), ("path", 2u8)] {
+        if let Some(rest) = strip_prefix_ci(s, field) {
+            let r = rest.trim();
+            if let Some(val) = r.strip_prefix("==").or_else(|| r.strip_prefix('=')) {
+                let u = unquote(val);
+                return Ok(match ctor {
+                    0 => Stage::Method(u.to_ascii_uppercase()),
+                    1 => Stage::Host(u),
+                    _ => Stage::Path(u),
+                });
+            }
+        }
     }
     Err(NxaError::InvalidQuery(format!("unknown stage '{s}'")))
 }

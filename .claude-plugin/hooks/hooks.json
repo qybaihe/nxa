@@ -1,0 +1,16 @@
+{
+  "description": "Automatic Context & Secret Shield — intercepts raw reads of .har/.pcap/.pcapng/trace.zip captures and returns a zero-leak nxa critique summary.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|View|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "nxa hook"
+          }
+        ]
+      }
+    ]
+  }
+}

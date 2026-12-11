@@ -10,10 +10,10 @@
 
 ### **Capture → Vault → Critique. Make Packet Flooding History.**
 
-A **`753 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
-Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl`, runs **12 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 698,339 raw tokens down to **2,575 tokens (`99.63%` reduction)** across **20/20** deterministic benchmarks.
+A **`~800 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
+Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, `.jsonl`, and **Playwright `trace.zip`**, runs **12 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 772,649 raw tokens down to **3,315 tokens (`99.57%` reduction)** across **24/24** deterministic benchmarks.
 
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![WASM + npx](https://img.shields.io/badge/WASM_+_npx-nxa--mcp-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![MCP Server](https://img.shields.io/badge/MCP-4_Tools_(%3C600_tok)-0ea5e9?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
+[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.1.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-~800_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![Hooks + MCP + Skills](https://img.shields.io/badge/Hooks_%E2%9C%93_%C2%B7_MCP_%E2%9C%93_%C2%B7_Skills_%E2%9C%93-1d4ed8?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
 **[🌐 Official Website & Live WASM Playground](https://qybaihe.github.io/nxa/)**
 
@@ -25,6 +25,20 @@ Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl`, runs **12 determini
 
 > [!IMPORTANT]
 > **Zero-Leak & Local-Only Guarantee:** NXA runs 100% locally with zero telemetry and zero network egress. Every JWT, Bearer/Basic/Digest header, Cookie, API key, query secret, and sensitive JSON/form field is scrubbed inside `nxa-core` **before** any critique report, query result, diff, sanitized `.har`, `curl` export, or SVG is emitted (`0` raw secrets leaked across all 20 benchmark targets and 32+ red-team secret formats).
+
+## Empirical Results: Blind Subagent A/B Study (v1.1.0)
+
+<div align="center">
+<img src="docs/assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study: Control Without NXA vs Treatment With NXA" width="900" />
+
+*12 live blind subagents (6 Control vs 6 Treatment) across 6 realistic full-stack incidents (`.har`, `.har.gz`, `.pcapng`, Playwright `trace.zip`). Full methodology, Round-1 dogfooding bugfixes, and caveats in [docs/evals/empirical-agent-study.md](docs/evals/empirical-agent-study.md).*
+</div>
+
+- **Zero-Leak Security**: Control agents leaked **7 plaintext secrets** into LLM context across 4/6 incidents; `nxa` leaked **0 plaintext secrets** across 6/6 incidents.
+- **Lower Friction**: `nxa` reduced total tool calls by **19.4%** (`25` vs `31`) and capture bytes read by **26.6%** (`4,100 B` vs `5,583 B`) with zero ad-hoc Python/jq scripts.
+- **Automatic Context & Secret Shield (`nxa hook`)**: Wire `nxa setup --client claude --with-hooks` (or install via `.claude-plugin/` / `gemini-extension.json` / `npx skills add qybaihe/nxa`) so `PreToolUse` automatically blocks raw reads of `.har`/`.pcap`/`.pcapng`/`trace.zip` in `< 5 ms` and returns a Zero-Leak `nxa critique` summary.
+
+---
 
 ## Side-by-Side Showcase
 
@@ -80,22 +94,23 @@ npx -y nxa-mcp --help
 
 ### 3. Essential CLI Workflows
 ```sh
-# Deterministic root-cause autopsy (~120–350 tokens)
-nxa critique capture.har
-nxa critique capture.pcapng --focus auth
+# Deterministic root-cause autopsy (implicit critique — works on HAR, PCAPNG, .gz, Playwright trace.zip!)
+nxa capture.har
+nxa test-results/checkout/trace.zip
 
-# Targeted drill-down with Nxa-Pipe
-nxa query 'flows | failed | trace | top(10)' capture.har
-nxa query 'inspect(#181)' capture.har
+# Drill into any @f<id> flow ref from critique output
+nxa inspect @f181 capture.har
+
+# Forgiving Nxa-Pipe queries (where/filter/grep/head/tail/==)
+nxa query 'flows | where status >= 400 | head(10)' capture.har
+nxa query 'flows | grep("TENANT_MISMATCH")' trace.zip
 
 # Path-normalized good-vs-bad diff with shared Vault token IDs
-nxa diff good.har bad.har
+nxa diff good.har.gz bad.har.gz
 
-# Capture live CLI/test traffic with zero Wireshark setup
-nxa capture --out trace.har --critique -- npm test
-
-# Render zero-dep waterfall SVG (< 50 KB)
-nxa draw capture.har --out waterfall.svg
+# Version-matched built-in skills & PreToolUse hook shield
+nxa skills get core
+nxa setup --client claude --with-hooks
 ```
 
 ---

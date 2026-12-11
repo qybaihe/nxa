@@ -10,13 +10,18 @@
 
 ### **Захоплення → Сховище → Діагностика. Кінець переповненню контексту пакетами.**
 
-753 КБ рушій мережевої форензики та аналізу першопричин API на чистому Rust без C-залежностей для ШІ-агентів. Підтримує .har, .har.gz, .pcap, .pcapng і .jsonl, 12 детермінованих детекторів, 0 витоків секретів і стиснення на 99,31% (372 414 → 2 570 токенів) у 20/20 тестах.
+753 КБ рушій мережевої форензики та аналізу першопричин API на чистому Rust без C-залежностей для ШІ-агентів. Підтримує .har, .har.gz, .pcap, .pcapng і .jsonl, 12 детермінованих детекторів, 0 витоків секретів і стиснення на 99,31% (372 414 → 2 570 токенів) у 24/24 тестах.
 
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.1.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 Офіційний сайт та інтерактивний WASM Playground](https://qybaihe.github.io/nxa/)**
 
 <img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
+
+<br />
+<img src="../assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study (v1.1.0): 0 vs 7 secrets leaked, -19.4% tool calls" width="900" />
+
+> **v1.1.0:** `nxa hook` (`PreToolUse` shield), Playwright `trace.zip` + HAR `_webSocketMessages`, `nxa skills`, `nxa inspect @fN`, and [Empirical Blind-Agent A/B Study](../evals/empirical-agent-study.md).
 
 </div>
 
@@ -25,7 +30,7 @@
 ## Швидкий старт
 
 ```sh
-# Install NXA v1.0.0 (753 KB pure-Rust binary)
+# Install NXA v1.1.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
@@ -60,7 +65,7 @@ claude plugin marketplace add qybaihe/nxa
 
 ## Бенчмарк на 20 сценаріях
 
-| Metric | Measured Result (`v1.0.0`) |
+| Metric | Measured Result (`v1.1.0`) |
 | --- | --- |
 | Deterministic Recall | **20 / 20 (100%)** |
 | Token Compression | **698,339 → 2,575 tokens (`99.63%` reduction)** |

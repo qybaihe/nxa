@@ -169,6 +169,7 @@ pub fn parse_jsonl(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
             payload_fault: None,
             grpc_status,
             ws_close_code: None,
+            ws_error: None,
             req_tokens,
             res_tokens,
         });

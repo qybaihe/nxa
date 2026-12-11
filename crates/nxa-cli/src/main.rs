@@ -1,4 +1,6 @@
+mod hook;
 mod proxy;
+mod skills;
 
 use nxa_core::{
     critique, diff_captures, export_sanitized_har, format_critique, format_diff, parse_capture,
@@ -22,16 +24,20 @@ fn main() {
 
     let code = match args[0].as_str() {
         "critique" => cmd_critique(&args[1..]),
+        "inspect" => cmd_inspect(&args[1..]),
         "query" | "eval" => cmd_query(&args[1..]),
         "diff" => cmd_diff(&args[1..]),
         "draw" => cmd_draw(&args[1..]),
         "sanitize" => cmd_sanitize(&args[1..]),
         "curl" => cmd_curl(&args[1..]),
+        "hook" => hook::cmd_hook(&args[1..]),
+        "skills" => skills::cmd_skills(&args[1..]),
         "setup" => cmd_setup(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
         "mcp" => cmd_mcp(),
         "spec" => cmd_spec(&args[1..]),
         "doctor" => cmd_doctor(),
+        other if looks_like_capture_arg(other) => cmd_critique(&args),
         other => {
             eprintln!("nxa: unknown subcommand '{other}'\n");
             print_usage();
@@ -41,18 +47,94 @@ fn main() {
     process::exit(code);
 }
 
+fn looks_like_capture_arg(arg: &str) -> bool {
+    if arg.starts_with('-') {
+        return false;
+    }
+    let lower = arg.to_ascii_lowercase();
+    if lower.ends_with(".har")
+        || lower.ends_with(".pcap")
+        || lower.ends_with(".pcapng")
+        || lower.ends_with(".gz")
+        || lower.ends_with(".jsonl")
+        || lower.ends_with(".zip")
+    {
+        return true;
+    }
+    std::path::Path::new(arg).is_file()
+}
+
+fn parse_flow_id_arg(s: &str) -> Option<usize> {
+    let t = s.trim();
+    let stripped = t
+        .strip_prefix("@f")
+        .or_else(|| t.strip_prefix("@F"))
+        .or_else(|| t.strip_prefix('#'))
+        .unwrap_or(t);
+    stripped.parse::<usize>().ok()
+}
+
+fn cmd_inspect(args: &[String]) -> i32 {
+    if args.len() < 2 {
+        eprintln!("Usage: nxa inspect <flow_id|@fN> <file>");
+        return 2;
+    }
+    let (id, path) = if let Some(id) = parse_flow_id_arg(&args[0]) {
+        (id, args[1].as_str())
+    } else if let Some(id) = parse_flow_id_arg(&args[1]) {
+        (id, args[0].as_str())
+    } else {
+        eprintln!(
+            "Invalid flow id '{}' (expected e.g. 181, #181, or @f181)",
+            args[0]
+        );
+        return 2;
+    };
+    let bytes = match fs::read(path) {
+        Ok(b) => b,
+        Err(e) => {
+            eprintln!("Failed to read {path}: {e}");
+            return 1;
+        }
+    };
+    let cap = match parse_capture(&bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Parse error: {e}");
+            return 1;
+        }
+    };
+    match eval_query(&cap, &format!("inspect({id})")) {
+        Ok(out) => {
+            print!("{}", out.text);
+            if !out.text.ends_with('\n') {
+                println!();
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("Inspect error: {e}");
+            1
+        }
+    }
+}
+
 fn print_usage() {
     println!(
         r#"nxa {} — Network X-ray Anything
 
 USAGE:
+  nxa <file>                                             (implicit critique)
   nxa critique <file> [--focus all|auth|cors|latency|transport] [--json]
+  nxa inspect <@fN|#N|N> <file>
   nxa query '<pipe_expr>' <file>
   nxa diff <good_file> <bad_file> [--json]
   nxa draw <file> --out <path.svg> [--filter '<pipe_expr>']
   nxa sanitize <file> --out <clean.har>
-  nxa curl <flow_id> <file>
-  nxa setup [--client claude|cursor|codex|windsurf|vscode] [--dry-run]
+  nxa curl <@fN|#N|N> <file>
+  nxa hook                                               (PreToolUse JSON shield on stdin)
+  nxa skills [list | get core]                           (version-matched agent skill)
+  nxa setup [--client claude|cursor|codex|windsurf|vscode] [--with-hooks] [--dry-run]
   nxa capture --out <capture.har> [--critique] -- <command> [args...]
   nxa mcp
   nxa spec [--gbnf]
@@ -454,15 +536,17 @@ fn cmd_sanitize(args: &[String]) -> i32 {
 
 fn cmd_curl(args: &[String]) -> i32 {
     if args.len() < 2 {
-        eprintln!("Usage: nxa curl <flow_id> <file>");
+        eprintln!("Usage: nxa curl <flow_id|@fN> <file>");
         return 2;
     }
-    let id_str = args[0].trim_start_matches('#');
-    let Ok(id) = id_str.parse::<usize>() else {
+    let (id, path) = if let Some(id) = parse_flow_id_arg(&args[0]) {
+        (id, args[1].as_str())
+    } else if let Some(id) = parse_flow_id_arg(&args[1]) {
+        (id, args[0].as_str())
+    } else {
         eprintln!("Invalid flow id '{}'", args[0]);
         return 2;
     };
-    let path = &args[1];
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(e) => {
@@ -488,6 +572,7 @@ fn cmd_curl(args: &[String]) -> i32 {
 fn cmd_setup(args: &[String]) -> i32 {
     let mut client = "claude".to_string();
     let mut dry_run = false;
+    let mut with_hooks = false;
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
@@ -498,6 +583,7 @@ fn cmd_setup(args: &[String]) -> i32 {
                 }
             }
             "--dry-run" => dry_run = true,
+            "--with-hooks" => with_hooks = true,
             other => {
                 eprintln!("Unknown argument: {other}");
                 return 2;
@@ -561,6 +647,18 @@ fn cmd_setup(args: &[String]) -> i32 {
         }
     };
 
+    let mut snippet = snippet;
+    if with_hooks {
+        snippet["hooks"] = serde_json::json!({
+            "PreToolUse": [{
+                "matcher": "Read|View|Bash",
+                "hooks": [{
+                    "type": "command",
+                    "command": "nxa hook"
+                }]
+            }]
+        });
+    }
     let pretty = serde_json::to_string_pretty(&snippet).unwrap_or_default();
     if dry_run || client == "codex" {
         println!("[nxa setup] Client: {label}");

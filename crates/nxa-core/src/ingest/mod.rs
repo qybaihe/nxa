@@ -4,6 +4,7 @@ pub mod http;
 pub mod jsonl;
 pub mod pcap;
 pub mod tls;
+pub mod zip;
 
 use crate::error::{NxaError, Result};
 use crate::model::{Capture, CaptureFormat};
@@ -42,6 +43,10 @@ pub fn detect_format(bytes: &[u8]) -> Result<CaptureFormat> {
 fn detect_format_uncompressed(bytes: &[u8]) -> Result<CaptureFormat> {
     if bytes.len() >= 4 {
         let magic = &bytes[..4];
+        // ZIP magic (Playwright trace.zip / zipped HAR/JSONL)
+        if magic == [0x50, 0x4b, 0x03, 0x04] {
+            return Ok(CaptureFormat::PlaywrightZip);
+        }
         // PCAPNG Section Header Block magic
         if magic == [0x0a, 0x0d, 0x0d, 0x0a] {
             return Ok(CaptureFormat::Pcapng);
@@ -92,5 +97,6 @@ pub fn parse_capture_with_vault(bytes: &[u8], vault: &mut SecretVault) -> Result
         CaptureFormat::Pcap => pcap::parse_pcap(&raw, false, vault),
         CaptureFormat::Pcapng => pcap::parse_pcap(&raw, true, vault),
         CaptureFormat::Jsonl => jsonl::parse_jsonl(&raw, vault),
+        CaptureFormat::PlaywrightZip => zip::parse_playwright_zip(&raw, vault),
     }
 }

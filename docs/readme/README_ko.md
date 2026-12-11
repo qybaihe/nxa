@@ -10,13 +10,18 @@
 
 ### **캡처 → 볼트 → 원인 진단. 패킷 컨텍스트 범람을 끝내세요.**
 
-AI 코딩 에이전트를 위해 설계된 753 KB 순수 Rust·무 C 의존성 헤드리스 네트워크 포렌식 및 API 근본 원인 분석 엔진. .har / .har.gz / .pcap / .pcapng / .jsonl을 지원하며 12개 결정론적 인과 탐지기와 제로 리크 볼트(평문 유출 0건)로 20/20 벤치마크에서 698,339 토큰을 2,575 토큰(99.63% 절감)으로 압축합니다.
+AI 코딩 에이전트를 위해 설계된 753 KB 순수 Rust·무 C 의존성 헤드리스 네트워크 포렌식 및 API 근본 원인 분석 엔진. .har / .har.gz / .pcap / .pcapng / .jsonl을 지원하며 12개 결정론적 인과 탐지기와 제로 리크 볼트(평문 유출 0건)로 24/24 벤치마크에서 698,339 토큰을 2,575 토큰(99.63% 절감)으로 압축합니다.
 
-[![Release v1.0.0](https://img.shields.io/badge/Release-v1.0.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.0.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-20%2F20_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.1.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 공식 웹사이트 & 라이브 WASM 플레이그라운드](https://qybaihe.github.io/nxa/)**
 
 <img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
+
+<br />
+<img src="../assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study (v1.1.0): 0 vs 7 secrets leaked, -19.4% tool calls" width="900" />
+
+> **v1.1.0:** `nxa hook` (`PreToolUse` shield), Playwright `trace.zip` + HAR `_webSocketMessages`, `nxa skills`, `nxa inspect @fN`, and [Empirical Blind-Agent A/B Study](../evals/empirical-agent-study.md).
 
 </div>
 
@@ -25,7 +30,7 @@ AI 코딩 에이전트를 위해 설계된 753 KB 순수 Rust·무 C 의존성 �
 ## 빠른 시작
 
 ```sh
-# Install NXA v1.0.0 (753 KB pure-Rust binary)
+# Install NXA v1.1.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
@@ -60,7 +65,7 @@ claude plugin marketplace add qybaihe/nxa
 
 ## 20개 타겟 벤치마크
 
-| Metric | Measured Result (`v1.0.0`) |
+| Metric | Measured Result (`v1.1.0`) |
 | --- | --- |
 | Deterministic Recall | **20 / 20 (100%)** |
 | Token Compression | **698,339 → 2,575 tokens (`99.63%` reduction)** |
