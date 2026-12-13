@@ -2,13 +2,15 @@
 //! `critique`, `query`, `diff`, `draw`.
 
 use nxa_core::{
-    critique, diff_captures, format_critique, format_diff, parse_capture, parse_capture_with_vault,
-    render_waterfall_svg, CritiqueFocus, SecretVault,
+    critique, diff_captures, discover_repo_root, format_critique, format_diff,
+    locate_code_pointers, parse_capture, parse_capture_with_vault, render_waterfall_svg,
+    CritiqueFocus, SecretVault,
 };
 use nxa_lang::{eval_query, filter_flows};
 use serde_json::{json, Value};
 use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 
 pub fn run_stdio_server() -> io::Result<()> {
     let stdin = io::stdin();
@@ -85,12 +87,13 @@ pub fn tool_schemas() -> Value {
     json!([
         {
             "name": "critique",
-            "description": "Run deterministic root-cause autopsy on a .har/.pcap/.pcapng capture with zero-leak secret redaction.",
+            "description": "Run deterministic root-cause autopsy on a .har/.pcap/.pcapng/trace.zip capture with zero-leak secret redaction and optional codebase file:line pointers.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Path to .har, .pcap, or .pcapng file" },
-                    "focus": { "type": "string", "enum": ["all", "auth", "cors", "latency", "transport"] }
+                    "path": { "type": "string", "description": "Path to capture file" },
+                    "focus": { "type": "string", "enum": ["all", "auth", "cors", "latency", "transport"] },
+                    "src_dir": { "type": "string", "description": "Optional repo root for file:line pointers" }
                 },
                 "required": ["path"]
             }
@@ -114,7 +117,8 @@ pub fn tool_schemas() -> Value {
                 "type": "object",
                 "properties": {
                     "good_path": { "type": "string", "description": "Baseline capture path" },
-                    "bad_path": { "type": "string", "description": "Failing capture path" }
+                    "bad_path": { "type": "string", "description": "Failing capture path" },
+                    "src_dir": { "type": "string", "description": "Optional repo root for file:line pointers" }
                 },
                 "required": ["good_path", "bad_path"]
             }
@@ -143,7 +147,15 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i32, String)> {
             let focus = CritiqueFocus::parse(focus_str).unwrap_or(CritiqueFocus::All);
             let bytes = fs::read(path).map_err(|e| (-32000, format!("read {path}: {e}")))?;
             let cap = parse_capture(&bytes).map_err(|e| (-32000, e.to_string()))?;
-            let report = critique(&cap, focus);
+            let mut report = critique(&cap, focus);
+            let src_dir = args
+                .get("src_dir")
+                .and_then(|v| v.as_str())
+                .map(|s| Path::new(s).to_path_buf())
+                .or_else(|| discover_repo_root(Path::new(path)));
+            if let Some(dir) = src_dir {
+                report.code_pointers = locate_code_pointers(&cap, &report.anomalies, &dir, 5);
+            }
             Ok(format_critique(&report))
         }
         "query" => {
@@ -166,7 +178,16 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 .map_err(|e| (-32000, e.to_string()))?;
             let bad = parse_capture_with_vault(&b_bytes, &mut vault)
                 .map_err(|e| (-32000, e.to_string()))?;
-            let report = diff_captures(&good, &bad);
+            let mut report = diff_captures(&good, &bad);
+            let src_dir = args
+                .get("src_dir")
+                .and_then(|v| v.as_str())
+                .map(|s| Path::new(s).to_path_buf())
+                .or_else(|| discover_repo_root(Path::new(bad_path)));
+            if let Some(dir) = src_dir {
+                let bad_crit = critique(&bad, CritiqueFocus::All);
+                report.code_pointers = locate_code_pointers(&bad, &bad_crit.anomalies, &dir, 5);
+            }
             Ok(format_diff(&report))
         }
         "draw" => {

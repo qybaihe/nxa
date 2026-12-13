@@ -1,7 +1,7 @@
 //! Good-vs-Bad Capture Diff Engine with path normalization & shared Vault IDs.
 
 use crate::critique::normalize_path;
-use crate::model::{Capture, Flow, VaultSummary};
+use crate::model::{Capture, CodePointer, Flow, VaultSummary};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -29,6 +29,8 @@ pub struct DiffReport {
     pub bad_flows: usize,
     pub regressions: Vec<FlowRegression>,
     pub vault: VaultSummary,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code_pointers: Vec<CodePointer>,
 }
 
 pub fn diff_captures(good: &Capture, bad: &Capture) -> DiffReport {
@@ -118,6 +120,7 @@ pub fn diff_captures(good: &Capture, bad: &Capture) -> DiffReport {
         bad_flows: bad.flows.len(),
         regressions,
         vault: bad.vault.clone(),
+        code_pointers: Vec::new(),
     }
 }
 
@@ -206,6 +209,13 @@ pub fn format_diff(report: &DiffReport) -> String {
                 )),
                 _ => {}
             }
+        }
+    }
+
+    if !report.code_pointers.is_empty() {
+        out.push_str("\nCODE POINTERS (wire -> repo):\n");
+        for cp in &report.code_pointers {
+            out.push_str(&format!("  {}:{} | {}\n", cp.file, cp.line, cp.preview));
         }
     }
 

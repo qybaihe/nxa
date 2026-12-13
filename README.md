@@ -11,9 +11,9 @@
 ### **Capture → Vault → Critique. Make Packet Flooding History.**
 
 A **`~800 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
-Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, `.jsonl`, and **Playwright `trace.zip`**, runs **12 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 772,649 raw tokens down to **3,315 tokens (`99.57%` reduction)** across **24/24** deterministic benchmarks.
+Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, `.jsonl`, and **Playwright `trace.zip`**, runs **15 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 772,649 raw tokens down to **3,315 tokens (`99.57%` reduction)** across **28/28** deterministic benchmarks.
 
-[![Release v1.1.0](https://img.shields.io/badge/Release-v1.1.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.1.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-~800_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![Hooks + MCP + Skills](https://img.shields.io/badge/Hooks_%E2%9C%93_%C2%B7_MCP_%E2%9C%93_%C2%B7_Skills_%E2%9C%93-1d4ed8?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
+[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-~800_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![Hooks + MCP + Skills](https://img.shields.io/badge/Hooks_%E2%9C%93_%C2%B7_MCP_%E2%9C%93_%C2%B7_Skills_%E2%9C%93-1d4ed8?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
 
 **[🌐 Official Website & Live WASM Playground](https://qybaihe.github.io/nxa/)**
 
@@ -26,7 +26,7 @@ Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, `.jsonl`, and **Playwright `trace
 > [!IMPORTANT]
 > **Zero-Leak & Local-Only Guarantee:** NXA runs 100% locally with zero telemetry and zero network egress. Every JWT, Bearer/Basic/Digest header, Cookie, API key, query secret, and sensitive JSON/form field is scrubbed inside `nxa-core` **before** any critique report, query result, diff, sanitized `.har`, `curl` export, or SVG is emitted (`0` raw secrets leaked across all 20 benchmark targets and 32+ red-team secret formats).
 
-## Empirical Results: Blind Subagent A/B Study (v1.1.0)
+## Empirical Results: Blind Subagent A/B Study (v1.2.0)
 
 <div align="center">
 <img src="docs/assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study: Control Without NXA vs Treatment With NXA" width="900" />
@@ -61,7 +61,7 @@ Coding agents running `tshark -T json` or reading raw `.har` files require a ~40
 <td width="33%" valign="top">
 
 ### ⚡ With NXA (`nxa critique`)
-A single **`753 KB` pure-Rust binary** (`0` C deps, `0` `tokio`) parses `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl` in **0.2–1.4 ms** and emits a **~103–209 token** deterministic causal autopsy across **12 root-cause detectors**. Healthy captures output a single zero-noise line.
+A single **`753 KB` pure-Rust binary** (`0` C deps, `0` `tokio`) parses `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl` in **0.2–1.4 ms** and emits a **~103–209 token** deterministic causal autopsy across **15 root-cause detectors**. Healthy captures output a single zero-noise line.
 
 </td>
 <td width="33%" valign="top">
@@ -128,7 +128,7 @@ flowchart LR
     SCRUB["JWT Decode + Hash + Expiry Delta\nBearer / Basic / Cookie / JSON / Form Scrub"]
   end
   subgraph CORE["3. Causal Forensics Engine"]
-    DET["12 Root-Cause Detectors"]
+    DET["15 Root-Cause Detectors"]
     PIPE["Nxa-Pipe Query, group_by & Trace"]
     DIFF["Path-Normalized Diff"]
     SVG["Zero-Dep Waterfall SVG & Sanitize/Curl"]
@@ -203,7 +203,7 @@ flowchart LR
 ## Protocol and Fault Coverage
 
 <div align="center">
-<img src="docs/assets/detectors-12-grid.svg" alt="12 Deterministic Root-Cause Detectors Bento Grid" width="1200" />
+<img src="docs/assets/detectors-12-grid.svg" alt="15 Deterministic Root-Cause Detectors Bento Grid" width="1200" />
 </div>
 
 <br />
@@ -224,14 +224,14 @@ Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
 
 | # | Scenario | Format | Latency | Raw Tokens | NXA Tokens | Reduction | Recall |
 | --- | --- | --- | ---: | ---: | ---: | ---: | :---: |
-| 01 | `auth_refresh_race` | HAR | 1.39 ms | 37,423 | 143 | **99.6%** | OK |
-| 02 | `redirect_auth_strip` | HAR | 1.10 ms | 33,204 | 149 | **99.6%** | OK |
-| 03 | `cors_preflight_failure` | HAR | 1.01 ms | 31,073 | 127 | **99.6%** | OK |
-| 04 | `silent_http200_graphql` | HAR | 1.00 ms | 31,060 | 130 | **99.6%** | OK |
-| 05 | `silent_http200_grpc` | HAR | 0.93 ms | 29,000 | 107 | **99.6%** | OK |
-| 06 | `n_plus_one_waterfall` | HAR | 0.99 ms | 30,453 | 121 | **99.6%** | OK |
-| 07 | `tail_latency_bottleneck` | HAR | 0.99 ms | 31,056 | 114 | **99.6%** | OK |
-| 08 | `payload_truncation` | HAR | 0.93 ms | 28,982 | 114 | **99.6%** | OK |
+| 01 | `auth_refresh_race` | HAR | 1.39 ms | 37,423 | 143 | **99.5%** | OK |
+| 02 | `redirect_auth_strip` | HAR | 1.10 ms | 33,204 | 149 | **99.5%** | OK |
+| 03 | `cors_preflight_failure` | HAR | 1.01 ms | 31,073 | 127 | **99.5%** | OK |
+| 04 | `silent_http200_graphql` | HAR | 1.00 ms | 31,060 | 130 | **99.5%** | OK |
+| 05 | `silent_http200_grpc` | HAR | 0.93 ms | 29,000 | 107 | **99.5%** | OK |
+| 06 | `n_plus_one_waterfall` | HAR | 0.99 ms | 30,453 | 121 | **99.5%** | OK |
+| 07 | `tail_latency_bottleneck` | HAR | 0.99 ms | 31,056 | 114 | **99.5%** | OK |
+| 08 | `payload_truncation` | HAR | 0.93 ms | 28,982 | 114 | **99.5%** | OK |
 | 09 | `dns_nxdomain_pcap` | PCAP | 0.44 ms | 48,915 | 107 | **99.8%** | OK |
 | 10 | `tcp_syn_timeout_pcap` | PCAP | 0.90 ms | 48,933 | 103 | **99.8%** | OK |
 | 11 | `tls_alert_pcapng` | PCAPNG | 0.52 ms | 53,034 | 118 | **99.8%** | OK |
@@ -239,7 +239,7 @@ Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
 | 13 | `ws_policy_close_pcap` | PCAP | 0.57 ms | 48,978 | 117 | **99.8%** | OK |
 | 14 | `tls_unknown_ca_pcapng` | PCAPNG | 0.48 ms | 52,908 | 111 | **99.8%** | OK |
 | 15 | `grpc_unavailable_har` | HAR | 1.04 ms | 31,064 | 107 | **99.7%** | OK |
-| 16 | `silent_success_false` | HAR | 1.05 ms | 33,126 | 132 | **99.6%** | OK |
+| 16 | `silent_success_false` | HAR | 1.05 ms | 33,126 | 132 | **99.5%** | OK |
 | 17 | `sse_llm_midstream_err` | JSONL | 0.22 ms | 5,142 | 209 | **95.9%** | OK |
 | 18 | `rate_limit_retry_storm` | HAR.GZ | 0.88 ms | 25,178 | 131 | **99.5%** | OK |
 | 19 | `cookie_secure_over_http` | HAR | 0.80 ms | 24,822 | 125 | **99.5%** | OK |

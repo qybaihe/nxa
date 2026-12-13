@@ -1,8 +1,8 @@
-//! 12 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
+//! 15 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
 
 use crate::model::{
-    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, Flow, PayloadFault,
-    Severity, TransportFault,
+    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, Flow, FusedEvidence,
+    PayloadFault, Severity, TransportFault,
 };
 use std::collections::HashMap;
 
@@ -21,6 +21,9 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
     detect_rate_limit_retry_storm(&capture.flows, &mut anomalies);
     detect_cookie_policy_rejection(&capture.flows, &mut anomalies);
     detect_happy_eyeballs_ipv6_fallback_stall(&capture.flows, &capture.dns_records, &mut anomalies);
+    detect_content_type_body_mismatch(&capture.flows, &mut anomalies);
+    detect_schema_validation_reject(&capture.flows, &mut anomalies);
+    detect_redirect_loop_or_proto_mismatch(&capture.flows, &mut anomalies);
 
     anomalies.retain(|a| a.kind.matches_focus(focus));
     anomalies.sort_by_key(|a| match a.severity {
@@ -28,6 +31,8 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
         Severity::High => 1,
         Severity::Medium => 2,
     });
+
+    populate_fused_evidence(&capture.flows, &mut anomalies);
 
     let failed_flows = capture.flows.iter().filter(|f| f.is_failed()).count();
 
@@ -37,6 +42,7 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
         duration_ms: capture.total_duration_ms(),
         anomalies,
         vault: capture.vault.clone(),
+        code_pointers: Vec::new(),
     }
 }
 
@@ -69,15 +75,30 @@ pub fn format_critique(report: &CritiqueReport) -> String {
             None => String::new(),
         };
         out.push_str(&format!(
-            "\n{}. [{}][{}]{} {}\n   Evidence: {}\n   Fix: {}\n",
+            "\n{}. [{}][{}]{} {}\n   Evidence: {}\n",
             idx + 1,
             sev,
             a.kind.as_str(),
             flow_ref,
             a.title,
-            a.evidence,
-            a.fix_hint
+            a.evidence
         ));
+        if let Some(ref fe) = a.fused_evidence {
+            if !fe.key_headers.is_empty() {
+                out.push_str(&format!("   Headers: {}\n", fe.key_headers.join(" | ")));
+            }
+            if let Some(ref snippet) = fe.error_snippet {
+                out.push_str(&format!("   Payload: {}\n", snippet));
+            }
+        }
+        out.push_str(&format!("   Fix: {}\n", a.fix_hint));
+    }
+
+    if !report.code_pointers.is_empty() {
+        out.push_str("\nCODE POINTERS (wire -> repo):\n");
+        for cp in &report.code_pointers {
+            out.push_str(&format!("  {}:{} | {}\n", cp.file, cp.line, cp.preview));
+        }
     }
 
     out.push_str(&format!(
@@ -175,6 +196,7 @@ fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 format!("{:.0}ms after #{} issued new token", -delta_ms, af.id)
             };
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::AuthRefreshRace,
                 severity: Severity::Critical,
                 primary_flow_id: Some(f.id),
@@ -191,6 +213,7 @@ fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
             });
         } else if let Some(exp) = expired_tok {
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::AuthRefreshRace,
                 severity: Severity::Critical,
                 primary_flow_id: Some(f.id),
@@ -228,6 +251,7 @@ fn detect_redirect_auth_strip(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 && nf.req_header("authorization").is_none()
         }) {
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::RedirectAuthStrip,
                 severity: Severity::Critical,
                 primary_flow_id: Some(next.id),
@@ -289,6 +313,7 @@ fn detect_cors_preflight_failure(flows: &[Flow], out: &mut Vec<Anomaly>) {
 
         if !reasons.is_empty() {
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::CorsPreflightFailure,
                 severity: Severity::High,
                 primary_flow_id: Some(f.id),
@@ -309,6 +334,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
     for f in flows {
         if let Some(ref ws_err) = f.ws_error {
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::SilentHttp200Fault,
                 severity: Severity::High,
                 primary_flow_id: Some(f.id),
@@ -328,6 +354,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
         if let Some(code) = f.ws_close_code {
             if code >= 1002 {
                 out.push(Anomaly {
+                fused_evidence: None,
                     kind: AnomalyKind::SilentHttp200Fault,
                     severity: Severity::High,
                     primary_flow_id: Some(f.id),
@@ -348,6 +375,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                     .res_header("grpc-message")
                     .unwrap_or("non-zero grpc-status");
                 out.push(Anomaly {
+                    fused_evidence: None,
                     kind: AnomalyKind::SilentHttp200Fault,
                     severity: Severity::High,
                     primary_flow_id: Some(f.id),
@@ -376,6 +404,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 .take(140)
                 .collect::<String>();
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::SilentHttp200Fault,
                 severity: Severity::High,
                 primary_flow_id: Some(f.id),
@@ -426,6 +455,7 @@ fn detect_n_plus_one_waterfall(flows: &[Flow], out: &mut Vec<Anomaly>) {
         if wall_ms <= 30_000.0 {
             let ids: Vec<usize> = group.iter().map(|f| f.id).collect();
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::NPlusOneWaterfall,
                 severity: Severity::Medium,
                 primary_flow_id: ids.first().copied(),
@@ -475,6 +505,7 @@ fn detect_transport_tls_dns_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
             ),
         };
         out.push(Anomaly {
+            fused_evidence: None,
             kind: AnomalyKind::TransportTlsDnsFault,
             severity: Severity::Critical,
             primary_flow_id: Some(f.id),
@@ -513,6 +544,7 @@ fn detect_payload_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
             ),
         };
         out.push(Anomaly {
+                fused_evidence: None,
             kind: AnomalyKind::PayloadTruncationOrCorruption,
             severity: Severity::High,
             primary_flow_id: Some(f.id),
@@ -558,6 +590,7 @@ fn detect_tail_latency_bottleneck(flows: &[Flow], out: &mut Vec<Anomaly>) {
             0.0
         };
         out.push(Anomaly {
+                fused_evidence: None,
             kind: AnomalyKind::TailLatencyBottleneck,
             severity: Severity::Medium,
             primary_flow_id: Some(f.id),
@@ -641,6 +674,7 @@ fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
 
         if let Some(why) = reason {
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::SseStreamMidFlightFault,
                 severity: Severity::High,
                 primary_flow_id: Some(f.id),
@@ -733,6 +767,7 @@ fn detect_rate_limit_retry_storm(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 )
             };
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::RateLimitRetryStorm,
                 severity: Severity::High,
                 primary_flow_id: primary,
@@ -870,6 +905,7 @@ fn detect_cookie_policy_rejection(flows: &[Flow], out: &mut Vec<Anomaly>) {
 
             if let Some(why) = reason {
                 out.push(Anomaly {
+                fused_evidence: None,
                     kind: AnomalyKind::CookiePolicyRejection,
                     severity: Severity::High,
                     primary_flow_id: Some(f.id),
@@ -925,6 +961,7 @@ fn detect_happy_eyeballs_ipv6_fallback_stall(
                 "on dual-stack connection attempt"
             };
             out.push(Anomaly {
+                fused_evidence: None,
                 kind: AnomalyKind::HappyEyeballsIpv6FallbackStall,
                 severity: Severity::High,
                 primary_flow_id: Some(f.id),
@@ -946,5 +983,433 @@ fn detect_happy_eyeballs_ipv6_fallback_stall(
                 fix_hint: "Fix broken IPv6 routing/firewall on the target host or remove unreachable AAAA DNS records.".to_string(),
             });
         }
+    }
+}
+
+// 13. CONTENT_TYPE_BODY_MISMATCH
+fn detect_content_type_body_mismatch(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    for f in flows {
+        let ct_raw = f.req_header("content-type").unwrap_or("");
+        let ct_lower = ct_raw.to_ascii_lowercase();
+        let body = f.req_body_preview.as_deref().unwrap_or("").trim();
+
+        // Case 1: multipart/form-data without boundary=
+        if ct_lower.starts_with("multipart/form-data") && !ct_lower.contains("boundary=") {
+            out.push(Anomaly {
+                kind: AnomalyKind::ContentTypeBodyMismatch,
+                severity: Severity::Critical,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!(
+                    "{} {} -> {} (multipart/form-data missing boundary)",
+                    f.method, f.path, f.status
+                ),
+                evidence: format!(
+                    "Flow #{} sent Content-Type '{}' without a '; boundary=...' parameter; server cannot parse multipart body.",
+                    f.id, ct_raw
+                ),
+                fix_hint: "Remove manual 'Content-Type: multipart/form-data' header so fetch/HTTP client auto-generates the multipart boundary.".to_string(),
+                fused_evidence: None,
+            });
+            continue;
+        }
+
+        if !matches!(f.status, 400 | 415 | 422) || body.is_empty() {
+            continue;
+        }
+
+        // Case 2: JSON-shaped body sent with text/plain or missing Content-Type
+        let looks_json = (body.starts_with('{') && body.contains(':'))
+            || (body.starts_with('[') && (body.contains('{') || body.contains('"')));
+        if looks_json && (ct_lower.is_empty() || ct_lower.starts_with("text/plain")) {
+            let ct_desc = if ct_raw.is_empty() {
+                "<missing>"
+            } else {
+                ct_raw
+            };
+            out.push(Anomaly {
+                kind: AnomalyKind::ContentTypeBodyMismatch,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!(
+                    "{} {} -> {} (JSON body sent as {})",
+                    f.method, f.path, f.status, ct_desc
+                ),
+                evidence: format!(
+                    "Flow #{} sent a JSON-shaped payload with Content-Type '{}' and received HTTP {}.",
+                    f.id, ct_desc, f.status
+                ),
+                fix_hint: "Set 'Content-Type: application/json' header when sending JSON payloads."
+                    .to_string(),
+                fused_evidence: None,
+            });
+            continue;
+        }
+
+        // Case 3: form-urlencoded body sent as application/json
+        let looks_form = !body.starts_with('{')
+            && !body.starts_with('[')
+            && body.contains('=')
+            && !body.contains('\n')
+            && body
+                .split('&')
+                .all(|pair| pair.contains('=') && !pair.starts_with('='));
+        if looks_form && ct_lower.contains("application/json") {
+            out.push(Anomaly {
+                kind: AnomalyKind::ContentTypeBodyMismatch,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!(
+                    "{} {} -> {} (form-urlencoded body sent as application/json)",
+                    f.method, f.path, f.status
+                ),
+                evidence: format!(
+                    "Flow #{} sent form-urlencoded body ('key=val') with Content-Type '{}' and received HTTP {}.",
+                    f.id, ct_raw, f.status
+                ),
+                fix_hint: "Send JSON.stringify(payload) for 'application/json' or switch Content-Type to 'application/x-www-form-urlencoded'.".to_string(),
+                fused_evidence: None,
+            });
+        }
+    }
+}
+
+// 14. SCHEMA_VALIDATION_REJECT
+fn detect_schema_validation_reject(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    for f in flows {
+        if !matches!(f.status, 400 | 422) {
+            continue;
+        }
+        let Some(ref res_body) = f.res_body_preview else {
+            continue;
+        };
+        let Ok(val) = serde_json::from_str::<serde_json::Value>(res_body) else {
+            continue;
+        };
+
+        let mut field_errors: Vec<(Option<String>, String)> = Vec::new();
+
+        // FastAPI / Pydantic: {"detail": [{"loc": ["body", "customer_id"], "msg": "Field required"}]}
+        if let Some(arr) = val.get("detail").and_then(|v| v.as_array()) {
+            for item in arr {
+                let field = item
+                    .get("loc")
+                    .and_then(|v| v.as_array())
+                    .and_then(|loc| loc.last())
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string());
+                let msg = item
+                    .get("msg")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("validation error")
+                    .to_string();
+                if field.is_some() || !msg.is_empty() {
+                    field_errors.push((field, msg));
+                }
+            }
+        }
+
+        // Zod: {"issues": [{"path": ["customer_id"], "message": "Required"}]} or {"error": {"issues": [...]}}
+        let zod_issues = val.get("issues").and_then(|v| v.as_array()).or_else(|| {
+            val.get("error")
+                .and_then(|e| e.get("issues"))
+                .and_then(|v| v.as_array())
+        });
+        if let Some(arr) = zod_issues {
+            for item in arr {
+                let field = item
+                    .get("path")
+                    .and_then(|v| v.as_array())
+                    .and_then(|p| p.last())
+                    .and_then(|s| s.as_str())
+                    .map(|s| s.to_string());
+                let msg = item
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("validation error")
+                    .to_string();
+                field_errors.push((field, msg));
+            }
+        }
+
+        // Stripe / OpenAI: {"error": {"param": "customer_id", "message": "..."}}
+        if field_errors.is_empty() {
+            if let Some(err_obj) = val.get("error").and_then(|v| v.as_object()) {
+                let param = err_obj
+                    .get("param")
+                    .or_else(|| err_obj.get("field"))
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string());
+                let msg = err_obj
+                    .get("message")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if param.is_some() {
+                    field_errors.push((param, msg));
+                }
+            }
+        }
+
+        // NestJS / Express: {"message": ["customer_id should not be empty"]}
+        if field_errors.is_empty() {
+            if let Some(arr) = val.get("message").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(s) = item.as_str() {
+                        let first_word = s.split_whitespace().next().map(|w| {
+                            w.trim_matches(|c: char| !c.is_alphanumeric() && c != '_')
+                                .to_string()
+                        });
+                        field_errors.push((first_word, s.to_string()));
+                    }
+                }
+            }
+        }
+
+        if field_errors.is_empty() {
+            continue;
+        }
+
+        // Check camelCase vs snake_case mismatch against request JSON keys
+        let req_keys: Vec<String> = f
+            .req_body_preview
+            .as_deref()
+            .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+            .and_then(|v| v.as_object().cloned())
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
+
+        let mut case_mismatches = Vec::new();
+        for (field_opt, _) in &field_errors {
+            if let Some(expected) = field_opt {
+                let expected_norm = normalize_case_key(expected);
+                for sent in &req_keys {
+                    if sent != expected && normalize_case_key(sent) == expected_norm {
+                        case_mismatches.push(format!("sent '{}' instead of '{}'", sent, expected));
+                    }
+                }
+            }
+        }
+
+        let summary_fields: Vec<String> = field_errors
+            .iter()
+            .take(3)
+            .map(|(f_opt, msg)| match f_opt {
+                Some(name) => format!("'{}' ({})", name, msg),
+                None => msg.clone(),
+            })
+            .collect();
+
+        let title = if !case_mismatches.is_empty() {
+            format!(
+                "{} {} -> {} schema reject ({})",
+                f.method,
+                f.path,
+                f.status,
+                case_mismatches.join(", ")
+            )
+        } else {
+            format!(
+                "{} {} -> {} schema validation reject ({})",
+                f.method,
+                f.path,
+                f.status,
+                summary_fields.join("; ")
+            )
+        };
+
+        let evidence = if !case_mismatches.is_empty() {
+            format!(
+                "Flow #{} failed schema validation: {}. Naming mismatch detected: {}.",
+                f.id,
+                summary_fields.join("; "),
+                case_mismatches.join(", ")
+            )
+        } else {
+            format!(
+                "Flow #{} rejected with HTTP {}: {}.",
+                f.id,
+                f.status,
+                summary_fields.join("; ")
+            )
+        };
+
+        let fix_hint = if !case_mismatches.is_empty() {
+            format!(
+                "Rename request payload key(s) to match server schema ({}).",
+                case_mismatches.join(", ")
+            )
+        } else {
+            "Fix the rejected request payload field(s) to match the server validation schema."
+                .to_string()
+        };
+
+        out.push(Anomaly {
+            kind: AnomalyKind::SchemaValidationReject,
+            severity: Severity::High,
+            primary_flow_id: Some(f.id),
+            related_flow_ids: Vec::new(),
+            title,
+            evidence,
+            fix_hint,
+            fused_evidence: None,
+        });
+    }
+}
+
+fn normalize_case_key(s: &str) -> String {
+    s.chars()
+        .filter(|c| c.is_alphanumeric())
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+// 15. REDIRECT_LOOP_OR_PROTO_MISMATCH
+fn detect_redirect_loop_or_proto_mismatch(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    // Case 1: 421 Misdirected Request
+    for f in flows {
+        if f.status == 421 {
+            out.push(Anomaly {
+                kind: AnomalyKind::RedirectLoopOrProtoMismatch,
+                severity: Severity::High,
+                primary_flow_id: Some(f.id),
+                related_flow_ids: Vec::new(),
+                title: format!("{} {} -> 421 Misdirected Request", f.method, f.path),
+                evidence: format!(
+                    "Flow #{} to {} returned HTTP 421 Misdirected Request (HTTP/2 connection coalescing / SNI host mismatch).",
+                    f.id, f.host
+                ),
+                fix_hint: "Ensure TLS certificate SANs and virtual-host routing match the requested Host/SNI, or disable HTTP/2 coalescing for mismatched origins.".to_string(),
+                fused_evidence: None,
+            });
+        }
+    }
+
+    // Case 2: >= 3 repeated 301/302/307/308 redirects to same/oscillating target
+    let mut redirect_groups: HashMap<(String, String), Vec<&Flow>> = HashMap::new();
+    for f in flows {
+        if matches!(f.status, 301 | 302 | 307 | 308) {
+            let key = (f.host.to_ascii_lowercase(), normalize_path(&f.path));
+            redirect_groups.entry(key).or_default().push(f);
+        }
+    }
+
+    for ((host, norm_path), group) in redirect_groups {
+        if group.len() < 3 {
+            continue;
+        }
+        let first = group[0];
+        let last = group[group.len() - 1];
+        if (last.started_ms - first.started_ms).abs() > 15_000.0 {
+            continue;
+        }
+        let loc = first.res_header("location").unwrap_or("<unknown>");
+        let proto_hint = if first.scheme.eq_ignore_ascii_case("http")
+            && loc.to_ascii_lowercase().starts_with("https://")
+        {
+            " (likely missing X-Forwarded-Proto: https behind reverse proxy)"
+        } else {
+            ""
+        };
+        out.push(Anomaly {
+            kind: AnomalyKind::RedirectLoopOrProtoMismatch,
+            severity: Severity::Critical,
+            primary_flow_id: Some(first.id),
+            related_flow_ids: group.iter().skip(1).map(|f| f.id).collect(),
+            title: format!(
+                "Redirect loop on {}{} ({}x HTTP {}){}",
+                host,
+                norm_path,
+                group.len(),
+                first.status,
+                proto_hint
+            ),
+            evidence: format!(
+                "{} consecutive HTTP {} redirects on {}{} -> Location: '{}' within {:.0}ms.",
+                group.len(),
+                first.status,
+                host,
+                norm_path,
+                loc,
+                last.started_ms - first.started_ms
+            ),
+            fix_hint: "Break the redirect cycle by forwarding X-Forwarded-Proto: https at the proxy or fixing the canonical URL / auth redirect guard.".to_string(),
+            fused_evidence: None,
+        });
+    }
+}
+
+fn populate_fused_evidence(flows: &[Flow], anomalies: &mut [Anomaly]) {
+    let flow_map: HashMap<usize, &Flow> = flows.iter().map(|f| (f.id, f)).collect();
+    for a in anomalies.iter_mut().take(3) {
+        let Some(fid) = a.primary_flow_id else {
+            continue;
+        };
+        let Some(&f) = flow_map.get(&fid) else {
+            continue;
+        };
+
+        let mut key_headers = Vec::new();
+        for name in ["content-type", "authorization", "origin"] {
+            if let Some(val) = f.req_header(name) {
+                key_headers.push(format!("req.{}: {}", name, truncate_inline(val, 64)));
+            }
+        }
+        // Include up to 2 custom X-* request headers (high signal for tenant/workspace/auth bugs)
+        for h in &f.req_headers {
+            if key_headers.len() >= 4 {
+                break;
+            }
+            let lower = h.name.to_ascii_lowercase();
+            if lower.starts_with("x-")
+                && !matches!(
+                    lower.as_str(),
+                    "x-request-id" | "x-correlation-id" | "x-forwarded-for"
+                )
+            {
+                key_headers.push(format!("req.{}: {}", h.name, truncate_inline(&h.value, 48)));
+            }
+        }
+        for name in [
+            "location",
+            "access-control-allow-origin",
+            "retry-after",
+            "set-cookie",
+        ] {
+            if key_headers.len() >= 5 {
+                break;
+            }
+            if let Some(val) = f.res_header(name) {
+                key_headers.push(format!("res.{}: {}", name, truncate_inline(val, 64)));
+            }
+        }
+
+        let error_snippet = f
+            .ws_error
+            .as_deref()
+            .or(f.res_body_preview.as_deref())
+            .or(f.req_body_preview.as_deref())
+            .map(|s| truncate_inline(s, 220))
+            .filter(|s| !s.is_empty());
+
+        if !key_headers.is_empty() || error_snippet.is_some() {
+            a.fused_evidence = Some(FusedEvidence {
+                key_headers,
+                error_snippet,
+            });
+        }
+    }
+}
+
+fn truncate_inline(s: &str, max_chars: usize) -> String {
+    let single: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if single.chars().count() <= max_chars {
+        single
+    } else {
+        let mut out: String = single.chars().take(max_chars.saturating_sub(3)).collect();
+        out.push_str("...");
+        out
     }
 }

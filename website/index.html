@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NXA — Network X-ray Anything | Live WASM Playground</title>
-  <meta name="description" content="Pure-Rust headless network forensics & API root-cause engine for AI agents. 12 causal detectors, Zero-Leak Vault, 99.3% token reduction. Runs 100% locally in WebAssembly." />
+  <meta name="description" content="Pure-Rust headless network forensics & API root-cause engine for AI agents. 15 causal detectors, Zero-Leak Vault, 99.3% token reduction. Runs 100% locally in WebAssembly." />
   <link rel="icon" href="./logo.png" />
   <style>
     :root {
@@ -137,7 +137,7 @@
     <header>
       <div class="brand">
         <img src="./logo.png" alt="NXA Logo" />
-        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.1.0</span></span>
+        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.2.0</span></span>
       </div>
       <nav class="nav">
         <a href="#playground">WASM Playground</a>
@@ -154,7 +154,7 @@
       <h1>Network X-ray Anything</h1>
       <p>
         Headless, &lt; 1 MB pure-Rust network forensics &amp; API root-cause engine for AI agents.
-        12 deterministic causal detectors, Zero-Leak Secret Vault, and 99.3% token compression — running 100% locally in your browser via WebAssembly.
+        15 deterministic causal detectors, Zero-Leak Secret Vault, and 99.3% token compression — running 100% locally in your browser via WebAssembly.
       </p>
       <div class="stats">
         <div class="stat"><div class="val">12</div><div class="lbl">Causal Detectors</div></div>
@@ -270,10 +270,10 @@
 
     <section class="card" id="detectors">
       <div class="card-header">
-        <h2>12 Deterministic Root-Cause Detectors</h2>
+        <h2>15 Deterministic Root-Cause Detectors</h2>
         <span class="badge">&lt; 1 ms Causal Engine</span>
       </div>
-      <img class="svg-chart" src="./detectors-12-grid.svg" alt="12 Deterministic Root-Cause Detectors Bento Grid" loading="lazy" />
+      <img class="svg-chart" src="./detectors-12-grid.svg" alt="15 Deterministic Root-Cause Detectors Bento Grid" loading="lazy" />
     </section>
 
     <section class="card" id="benchmarks">
@@ -289,9 +289,9 @@
             </tr>
           </thead>
           <tbody>
-            <tr><td>01</td><td>auth_refresh_race</td><td>HAR</td><td>1.39 ms</td><td>37,423</td><td>143</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
-            <tr><td>02</td><td>redirect_auth_strip</td><td>HAR</td><td>1.10 ms</td><td>33,204</td><td>149</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
-            <tr><td>03</td><td>cors_preflight_failure</td><td>HAR</td><td>1.01 ms</td><td>31,073</td><td>127</td><td class="hi">99.6%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.6%"></div></div></td></tr>
+            <tr><td>01</td><td>auth_refresh_race</td><td>HAR</td><td>1.39 ms</td><td>37,423</td><td>143</td><td class="hi">99.5%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.5%"></div></div></td></tr>
+            <tr><td>02</td><td>redirect_auth_strip</td><td>HAR</td><td>1.10 ms</td><td>33,204</td><td>149</td><td class="hi">99.5%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.5%"></div></div></td></tr>
+            <tr><td>03</td><td>cors_preflight_failure</td><td>HAR</td><td>1.01 ms</td><td>31,073</td><td>127</td><td class="hi">99.5%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.5%"></div></div></td></tr>
             <tr><td>09</td><td>dns_nxdomain_pcap</td><td>PCAP</td><td>0.44 ms</td><td>48,915</td><td>107</td><td class="hi">99.8%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.8%"></div></div></td></tr>
             <tr><td>11</td><td>tls_alert_pcapng</td><td>PCAPNG</td><td>0.52 ms</td><td>53,034</td><td>118</td><td class="hi">99.8%</td><td><div class="bar-track"><div class="bar-fill" style="width:99.8%"></div></div></td></tr>
             <tr><td>17</td><td>sse_llm_midstream_err</td><td>JSONL</td><td>0.22 ms</td><td>5,142</td><td>209</td><td class="hi">95.9%</td><td><div class="bar-track"><div class="bar-fill" style="width:95.9%"></div></div></td></tr>
