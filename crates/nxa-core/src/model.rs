@@ -253,6 +253,9 @@ pub enum AnomalyKind {
     RateLimitRetryStorm,
     CookiePolicyRejection,
     HappyEyeballsIpv6FallbackStall,
+    ContentTypeBodyMismatch,
+    SchemaValidationReject,
+    RedirectLoopOrProtoMismatch,
 }
 
 impl AnomalyKind {
@@ -270,6 +273,9 @@ impl AnomalyKind {
             Self::RateLimitRetryStorm => "RATE_LIMIT_RETRY_STORM",
             Self::CookiePolicyRejection => "COOKIE_POLICY_REJECTION",
             Self::HappyEyeballsIpv6FallbackStall => "HAPPY_EYEBALLS_IPV6_FALLBACK_STALL",
+            Self::ContentTypeBodyMismatch => "CONTENT_TYPE_BODY_MISMATCH",
+            Self::SchemaValidationReject => "SCHEMA_VALIDATION_REJECT",
+            Self::RedirectLoopOrProtoMismatch => "REDIRECT_LOOP_OR_PROTO_MISMATCH",
         }
     }
 
@@ -278,7 +284,10 @@ impl AnomalyKind {
             CritiqueFocus::All => true,
             CritiqueFocus::Auth => matches!(
                 self,
-                Self::AuthRefreshRace | Self::RedirectAuthStrip | Self::CookiePolicyRejection
+                Self::AuthRefreshRace
+                    | Self::RedirectAuthStrip
+                    | Self::CookiePolicyRejection
+                    | Self::RedirectLoopOrProtoMismatch
             ),
             CritiqueFocus::Cors => matches!(self, Self::CorsPreflightFailure),
             CritiqueFocus::Latency => matches!(
@@ -295,6 +304,9 @@ impl AnomalyKind {
                     | Self::SilentHttp200Fault
                     | Self::SseStreamMidFlightFault
                     | Self::HappyEyeballsIpv6FallbackStall
+                    | Self::ContentTypeBodyMismatch
+                    | Self::SchemaValidationReject
+                    | Self::RedirectLoopOrProtoMismatch
             ),
         }
     }
@@ -331,6 +343,23 @@ pub enum Severity {
     Medium,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct FusedEvidence {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_headers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_snippet: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodePointer {
+    pub file: String,
+    pub line: usize,
+    pub preview: String,
+    pub matched_tokens: Vec<String>,
+    pub score: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Anomaly {
     pub kind: AnomalyKind,
@@ -340,6 +369,8 @@ pub struct Anomaly {
     pub title: String,
     pub evidence: String,
     pub fix_hint: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fused_evidence: Option<FusedEvidence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,4 +380,6 @@ pub struct CritiqueReport {
     pub duration_ms: f64,
     pub anomalies: Vec<Anomaly>,
     pub vault: VaultSummary,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code_pointers: Vec<CodePointer>,
 }

@@ -828,6 +828,140 @@ fn build_scenarios() -> Vec<Scenario> {
         });
     }
 
+    // 25. CONTENT_TYPE_BODY_MISMATCH (multipart missing boundary)
+    {
+        let mut entries = noisy_har_entries(180, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 900),
+            "time": 34.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/v1/attachments",
+                "httpVersion": "HTTP/1.1",
+                "headers": [
+                    {"name": "Authorization", "value": format!("Bearer {valid_jwt}")},
+                    {"name": "Content-Type", "value": "multipart/form-data"}
+                ],
+                "postData": {"text": "------FormBoundary\r\nContent-Disposition: form-data; name=\"file\""},
+                "bodySize": 64
+            },
+            "response": {
+                "status": 400,
+                "statusText": "Bad Request",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 42, "text": r#"{"error":"Multipart: Boundary not found"}"#},
+                "bodySize": 42
+            },
+            "timings": {"wait": 28}
+        }));
+        scenarios.push(Scenario {
+            name: "25_multipart_no_boundary",
+            format: "HAR",
+            expected: AnomalyKind::ContentTypeBodyMismatch,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 26. SCHEMA_VALIDATION_REJECT (camelCase vs snake_case)
+    {
+        let mut entries = noisy_har_entries(180, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 950),
+            "time": 29.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.example.test/v2/invoices",
+                "httpVersion": "HTTP/2.0",
+                "headers": [
+                    {"name": "Authorization", "value": format!("Bearer {valid_jwt}")},
+                    {"name": "Content-Type", "value": "application/json"}
+                ],
+                "postData": {"text": r#"{"customerId":"cus_99","amountCents":4900}"#},
+                "bodySize": 42
+            },
+            "response": {
+                "status": 422,
+                "statusText": "Unprocessable Entity",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {"size": 82, "text": r#"{"detail":[{"loc":["body","customer_id"],"msg":"Field required","type":"missing"}]}"#},
+                "bodySize": 82
+            },
+            "timings": {"wait": 22}
+        }));
+        scenarios.push(Scenario {
+            name: "26_schema_camel_snake",
+            format: "HAR",
+            expected: AnomalyKind::SchemaValidationReject,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 27. REDIRECT_LOOP_OR_PROTO_MISMATCH (301 http -> https loop)
+    {
+        let mut entries = noisy_har_entries(180, base_sec, &valid_jwt, api_key);
+        for hop in 0..4u64 {
+            entries.push(json!({
+                "startedDateTime": format_ts(base_sec, 1000 + hop * 25),
+                "time": 12.0,
+                "request": {
+                    "method": "GET",
+                    "url": "http://app.example.test/dashboard",
+                    "httpVersion": "HTTP/1.1",
+                    "headers": [{"name": "Cookie", "value": format!("sid={session_cookie}")}],
+                    "bodySize": 0
+                },
+                "response": {
+                    "status": 301,
+                    "statusText": "Moved Permanently",
+                    "headers": [{"name": "Location", "value": "https://app.example.test/dashboard"}],
+                    "content": {"size": 0, "text": ""},
+                    "bodySize": 0
+                },
+                "timings": {"wait": 10}
+            }));
+        }
+        scenarios.push(Scenario {
+            name: "27_redirect_proto_loop",
+            format: "HAR",
+            expected: AnomalyKind::RedirectLoopOrProtoMismatch,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into(), session_cookie.into()],
+        });
+    }
+
+    // 28. REDIRECT_LOOP_OR_PROTO_MISMATCH (421 Misdirected Request)
+    {
+        let mut entries = noisy_har_entries(180, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 1100),
+            "time": 19.0,
+            "request": {
+                "method": "GET",
+                "url": "https://tenant-b.example.test/api/profile",
+                "httpVersion": "HTTP/2.0",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "bodySize": 0
+            },
+            "response": {
+                "status": 421,
+                "statusText": "Misdirected Request",
+                "headers": [],
+                "content": {"size": 19, "text": "Misdirected Request"},
+                "bodySize": 19
+            },
+            "timings": {"wait": 15}
+        }));
+        scenarios.push(Scenario {
+            name: "28_http2_421_misdirected",
+            format: "HAR",
+            expected: AnomalyKind::RedirectLoopOrProtoMismatch,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
     scenarios
 }
 
@@ -1343,6 +1477,6 @@ fn main() {
         overall_red
     );
 
-    assert_eq!(passed, scenarios.len(), "Expected 24/24 recall");
+    assert_eq!(passed, scenarios.len(), "Expected 28/28 recall");
     assert_eq!(leaked, 0, "Expected 0 leaked secrets");
 }

@@ -3,12 +3,14 @@ mod proxy;
 mod skills;
 
 use nxa_core::{
-    critique, diff_captures, export_sanitized_har, format_critique, format_diff, parse_capture,
-    parse_capture_with_vault, render_waterfall_svg, CritiqueFocus, SecretVault,
+    critique, diff_captures, discover_repo_root, export_sanitized_har, format_critique,
+    format_diff, locate_code_pointers, parse_capture, parse_capture_with_vault,
+    render_waterfall_svg, CritiqueFocus, SecretVault,
 };
 use nxa_lang::{eval_query, filter_flows, gbnf_grammar, render_safe_curl, spec_text};
 use std::env;
 use std::fs;
+use std::path::{Path, PathBuf};
 use std::process;
 
 fn main() {
@@ -34,6 +36,7 @@ fn main() {
         "skills" => skills::cmd_skills(&args[1..]),
         "setup" => cmd_setup(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
+        "tap" => cmd_tap(&args[1..]),
         "mcp" => cmd_mcp(),
         "spec" => cmd_spec(&args[1..]),
         "doctor" => cmd_doctor(),
@@ -61,7 +64,8 @@ fn looks_like_capture_arg(arg: &str) -> bool {
     {
         return true;
     }
-    std::path::Path::new(arg).is_file()
+    let p = Path::new(arg);
+    p.is_file() || p.is_dir()
 }
 
 fn parse_flow_id_arg(s: &str) -> Option<usize> {
@@ -124,11 +128,11 @@ fn print_usage() {
         r#"nxa {} — Network X-ray Anything
 
 USAGE:
-  nxa <file>                                             (implicit critique)
-  nxa critique <file> [--focus all|auth|cors|latency|transport] [--json]
+  nxa <file|dir>                                         (implicit critique / batch triage)
+  nxa critique <file|dir> [--focus all|auth|cors|latency|transport] [--src <dir>|--no-src] [--json]
   nxa inspect <@fN|#N|N> <file>
   nxa query '<pipe_expr>' <file>
-  nxa diff <good_file> <bad_file> [--json]
+  nxa diff <good_file> <bad_file> [--src <dir>|--no-src] [--json]
   nxa draw <file> --out <path.svg> [--filter '<pipe_expr>']
   nxa sanitize <file> --out <clean.har>
   nxa curl <@fN|#N|N> <file>
@@ -136,6 +140,7 @@ USAGE:
   nxa skills [list | get core]                           (version-matched agent skill)
   nxa setup [--client claude|cursor|codex|windsurf|vscode] [--with-hooks] [--dry-run]
   nxa capture --out <capture.har> [--critique] -- <command> [args...]
+  nxa tap --upstream <http://127.0.0.1:PORT> [--env <VAR>] [--out <trace.har>] [--critique] -- <cmd> [args...]
   nxa mcp
   nxa spec [--gbnf]
   nxa doctor"#,
@@ -143,10 +148,61 @@ USAGE:
     );
 }
 
+fn resolve_src_dir(explicit: Option<&str>, no_src: bool, target: &Path) -> Option<PathBuf> {
+    if no_src {
+        return None;
+    }
+    if let Some(dir) = explicit {
+        return Some(PathBuf::from(dir));
+    }
+    discover_repo_root(target)
+        .or_else(|| env::current_dir().ok().and_then(|c| discover_repo_root(&c)))
+}
+
+fn is_supported_capture_file(path: &Path) -> bool {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    name.ends_with(".har")
+        || name.ends_with(".har.gz")
+        || name.ends_with(".pcap")
+        || name.ends_with(".pcap.gz")
+        || name.ends_with(".pcapng")
+        || name.ends_with(".pcapng.gz")
+        || name.ends_with(".jsonl")
+        || name.ends_with(".jsonl.gz")
+        || name.ends_with(".zip")
+}
+
+fn collect_capture_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
+    if depth > 8 || out.len() >= 200 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    for p in paths {
+        if p.is_dir() {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !name.starts_with('.') && name != "node_modules" && name != "target" {
+                collect_capture_files(&p, out, depth + 1);
+            }
+        } else if p.is_file() && is_supported_capture_file(&p) {
+            out.push(p);
+        }
+    }
+}
+
 fn cmd_critique(args: &[String]) -> i32 {
     let mut file: Option<&str> = None;
     let mut focus = CritiqueFocus::All;
     let mut as_json = false;
+    let mut src_override: Option<&str> = None;
+    let mut no_src = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -165,6 +221,11 @@ fn cmd_critique(args: &[String]) -> i32 {
                     };
                 }
             }
+            "--src" => {
+                i += 1;
+                src_override = args.get(i).map(|s| s.as_str());
+            }
+            "--no-src" => no_src = true,
             "--json" => as_json = true,
             s if !s.starts_with('-') && file.is_none() => file = Some(s),
             other => {
@@ -175,15 +236,24 @@ fn cmd_critique(args: &[String]) -> i32 {
         i += 1;
     }
 
-    let Some(path) = file else {
-        eprintln!("Usage: nxa critique <file> [--focus <focus>] [--json]");
+    let Some(path_str) = file else {
+        eprintln!(
+            "Usage: nxa critique <file|dir> [--focus <focus>] [--src <dir>|--no-src] [--json]"
+        );
         return 2;
     };
 
-    let bytes = match fs::read(path) {
+    let target_path = Path::new(path_str);
+    let src_dir = resolve_src_dir(src_override, no_src, target_path);
+
+    if target_path.is_dir() {
+        return cmd_critique_dir(target_path, focus, src_dir.as_deref(), as_json);
+    }
+
+    let bytes = match fs::read(target_path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("Failed to read {path}: {e}");
+            eprintln!("Failed to read {path_str}: {e}");
             return 1;
         }
     };
@@ -194,19 +264,203 @@ fn cmd_critique(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let report = critique(&cap, focus);
+    let mut report = critique(&cap, focus);
+    if let Some(ref dir) = src_dir {
+        report.code_pointers = locate_code_pointers(&cap, &report.anomalies, dir, 5);
+    }
     if as_json {
         println!(
             "{}",
             serde_json::to_string_pretty(&report).unwrap_or_default()
         );
     } else {
-        print!("{}", format_critique(&report));
-        if !format_critique(&report).ends_with('\n') {
+        let formatted = format_critique(&report);
+        print!("{formatted}");
+        if !formatted.ends_with('\n') {
             println!();
         }
     }
     0
+}
+
+fn cmd_critique_dir(
+    dir: &Path,
+    focus: CritiqueFocus,
+    src_dir: Option<&Path>,
+    as_json: bool,
+) -> i32 {
+    let mut files = Vec::new();
+    collect_capture_files(dir, &mut files, 0);
+    if files.is_empty() {
+        eprintln!(
+            "No supported capture files (.har, .har.gz, .pcap, .pcapng, .jsonl, .zip) found in {}",
+            dir.display()
+        );
+        return 1;
+    }
+
+    let mut clean_count = 0usize;
+    let mut failed_reports: Vec<(String, nxa_core::CritiqueReport)> = Vec::new();
+
+    for fpath in &files {
+        let Ok(bytes) = fs::read(fpath) else {
+            continue;
+        };
+        let Ok(cap) = parse_capture(&bytes) else {
+            continue;
+        };
+        let mut report = critique(&cap, focus);
+        if report.anomalies.is_empty() {
+            clean_count += 1;
+        } else {
+            if let Some(sd) = src_dir {
+                report.code_pointers = locate_code_pointers(&cap, &report.anomalies, sd, 5);
+            }
+            let rel = fpath
+                .strip_prefix(dir)
+                .unwrap_or(fpath)
+                .to_string_lossy()
+                .replace('\\', "/");
+            failed_reports.push((rel, report));
+        }
+    }
+
+    if as_json {
+        let out = serde_json::json!({
+            "scanned": files.len(),
+            "clean_skipped": clean_count,
+            "anomalous_captures": failed_reports.iter().map(|(p, r)| serde_json::json!({
+                "file": p,
+                "report": r
+            })).collect::<Vec<_>>()
+        });
+        println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
+        return 0;
+    }
+
+    println!(
+        "NXA BATCH TRIAGE | {} | {} scanned | {} anomalous | ✓ {} clean captures skipped",
+        dir.display(),
+        files.len(),
+        failed_reports.len(),
+        clean_count
+    );
+    for (rel, report) in &failed_reports {
+        println!("\n=== {rel} ===");
+        let formatted = format_critique(report);
+        print!("{formatted}");
+        if !formatted.ends_with('\n') {
+            println!();
+        }
+    }
+    0
+}
+
+fn cmd_tap(args: &[String]) -> i32 {
+    let mut upstream: Option<String> = None;
+    let mut env_vars: Vec<String> = Vec::new();
+    let mut out_har: Option<String> = None;
+    let mut src_override: Option<String> = None;
+    let mut no_src = false;
+    let mut always_critique = false;
+    let mut cmd: Vec<String> = Vec::new();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "Usage: nxa tap --upstream <http://127.0.0.1:PORT> [--env <VAR>] [--out <trace.har>] [--src <dir>|--no-src] [--critique] -- <cmd> [args...]\n\nInjects API_BASE_URL and BASE_URL (or custom --env) pointing to an ephemeral local reverse-proxy tap, scrubs all secrets, and prints fused critique + file:line code pointers on non-zero exit (or with --critique)."
+                );
+                return 0;
+            }
+            "--upstream" | "-u" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    upstream = Some(v.clone());
+                }
+            }
+            "--env" | "-e" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    env_vars.push(v.clone());
+                }
+            }
+            "--out" | "-o" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    out_har = Some(v.clone());
+                }
+            }
+            "--src" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    src_override = Some(v.clone());
+                }
+            }
+            "--no-src" => no_src = true,
+            "--critique" => always_critique = true,
+            "--" => {
+                cmd = args[i + 1..].to_vec();
+                break;
+            }
+            other => {
+                eprintln!("Unknown tap argument: {other}");
+                return 2;
+            }
+        }
+        i += 1;
+    }
+
+    let Some(up) = upstream else {
+        eprintln!(
+            "Usage: nxa tap --upstream <http://127.0.0.1:PORT> [--env <VAR>] [--out <trace.har>] [--src <dir>] [--critique] -- <cmd> [args...]"
+        );
+        return 2;
+    };
+    if cmd.is_empty() {
+        eprintln!("nxa tap requires a command after `--`");
+        return 2;
+    }
+
+    let (code, har_bytes) = match proxy::run_tap_proxy(&up, &env_vars, &cmd) {
+        Ok(res) => res,
+        Err(e) => {
+            eprintln!("Tap failed: {e}");
+            return 1;
+        }
+    };
+
+    let cap = match parse_capture(&har_bytes) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("Tap parse error: {e}");
+            return code;
+        }
+    };
+
+    if let Some(ref out_path) = out_har {
+        let clean = export_sanitized_har(&cap);
+        if let Err(e) = fs::write(out_path, clean) {
+            eprintln!("Failed to write {out_path}: {e}");
+        }
+    }
+
+    if code != 0 || always_critique {
+        let mut report = critique(&cap, CritiqueFocus::All);
+        let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        if let Some(dir) = resolve_src_dir(src_override.as_deref(), no_src, &cwd) {
+            report.code_pointers = locate_code_pointers(&cap, &report.anomalies, &dir, 5);
+        }
+        let formatted = format_critique(&report);
+        eprintln!("\n--- NXA TAP AUTO-CRITIQUE (exit {code}) ---");
+        eprint!("{formatted}");
+        if !formatted.ends_with('\n') {
+            eprintln!();
+        }
+    }
+
+    code
 }
 
 fn cmd_query(args: &[String]) -> i32 {
@@ -248,15 +502,23 @@ fn cmd_query(args: &[String]) -> i32 {
 fn cmd_diff(args: &[String]) -> i32 {
     let mut files = Vec::new();
     let mut as_json = false;
-    for a in args {
-        if a == "--json" {
-            as_json = true;
-        } else {
-            files.push(a.as_str());
+    let mut src_override: Option<&str> = None;
+    let mut no_src = false;
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--json" => as_json = true,
+            "--src" => {
+                i += 1;
+                src_override = args.get(i).map(|s| s.as_str());
+            }
+            "--no-src" => no_src = true,
+            s => files.push(s),
         }
+        i += 1;
     }
     if files.len() < 2 {
-        eprintln!("Usage: nxa diff <good_file> <bad_file> [--json]");
+        eprintln!("Usage: nxa diff <good_file> <bad_file> [--src <dir>|--no-src] [--json]");
         return 2;
     }
     let g_bytes = match fs::read(files[0]) {
@@ -288,15 +550,20 @@ fn cmd_diff(args: &[String]) -> i32 {
             return 1;
         }
     };
-    let report = diff_captures(&good, &bad);
+    let mut report = diff_captures(&good, &bad);
+    if let Some(dir) = resolve_src_dir(src_override, no_src, Path::new(files[1])) {
+        let bad_crit = critique(&bad, CritiqueFocus::All);
+        report.code_pointers = locate_code_pointers(&bad, &bad_crit.anomalies, &dir, 5);
+    }
     if as_json {
         println!(
             "{}",
             serde_json::to_string_pretty(&report).unwrap_or_default()
         );
     } else {
-        print!("{}", format_diff(&report));
-        if !format_diff(&report).ends_with('\n') {
+        let formatted = format_diff(&report);
+        print!("{formatted}");
+        if !formatted.ends_with('\n') {
             println!();
         }
     }

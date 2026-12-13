@@ -163,7 +163,7 @@ fn v11_skills_list_and_get_core_match_binary_version() {
         .unwrap();
     assert!(out.status.success());
     let s = String::from_utf8_lossy(&out.stdout);
-    assert!(s.contains("1.1.0"));
+    assert!(s.contains(env!("CARGO_PKG_VERSION")));
     assert!(s.contains("nxa inspect"));
 }
 
