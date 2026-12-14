@@ -12,7 +12,7 @@
 
 Motor headless de analiză forensica de rețea și cauză rădăcină API în Rust pur (753 KB, zero dependențe C) pentru agenți AI. Suportă .har, .har.gz, .pcap, .pcapng și .jsonl cu 12 detectori determiniști, 0 scurgeri de secrete și reducere de 99,31% a tokenilor (372.414 → 2.570) pe 28/28 benchmark-uri.
 
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.2.1](https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 Site Oficial și WASM Playground Live](https://qybaihe.github.io/nxa/)**
 
@@ -30,7 +30,7 @@ Motor headless de analiză forensica de rețea și cauză rădăcină API în Ru
 ## Pornire Rapidă
 
 ```sh
-# Install NXA v1.2.0 (753 KB pure-Rust binary)
+# Install NXA v1.2.1 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)

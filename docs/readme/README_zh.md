@@ -8,7 +8,7 @@
 
 在本地分析 HAR、Playwright Trace 和网络抓包，从响应正文定位 API 异常。
 
-[![Release v1.2.0](../assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Engine: Pure Rust](../assets/badge-engine.svg)](#分析自己的抓包) [![Agents: MCP](../assets/badge-agents.svg)](#agent-与-mcp-一键配置) [![License: MIT](../assets/badge-license.svg)](../../LICENSE)
+[![Release v1.2.1](../assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Engine: Pure Rust](../assets/badge-engine.svg)](#分析自己的抓包) [![Agents: MCP](../assets/badge-agents.svg)](#agent-与-mcp-一键配置) [![License: MIT](../assets/badge-license.svg)](../../LICENSE)
 
 **[官方网站](https://qybaihe.github.io/nxa/) · [在线试用](https://qybaihe.github.io/nxa/#playground)**
 

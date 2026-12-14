@@ -8,7 +8,7 @@
 
 Inspect HAR files, Playwright traces, and packet captures locally to find API errors in response bodies.
 
-[![Release v1.2.0](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
+[![Release v1.2.1](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
 
 **[Official Website](https://qybaihe.github.io/nxa/) · [WASM Playground](https://qybaihe.github.io/nxa/#playground)**
 
