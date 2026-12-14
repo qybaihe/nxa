@@ -4,8 +4,8 @@ mod skills;
 
 use nxa_core::{
     critique, diff_captures, discover_repo_root, export_sanitized_har, format_critique,
-    format_diff, locate_code_pointers, parse_capture, parse_capture_with_vault,
-    render_waterfall_svg, CritiqueFocus, SecretVault,
+    format_diff, locate_code_pointers, locate_diff_code_pointers, parse_capture,
+    parse_capture_with_vault, render_waterfall_svg, CritiqueFocus, SecretVault,
 };
 use nxa_lang::{eval_query, filter_flows, gbnf_grammar, render_safe_curl, spec_text};
 use std::env;
@@ -88,10 +88,7 @@ fn cmd_inspect(args: &[String]) -> i32 {
     } else if let Some(id) = parse_flow_id_arg(&args[1]) {
         (id, args[0].as_str())
     } else {
-        eprintln!(
-            "Invalid flow id '{}' (expected e.g. 181, #181, or @f181)",
-            args[0]
-        );
+        eprintln!("Invalid flow id (expected e.g. 181, #181, or @f181)");
         return 2;
     };
     let bytes = match fs::read(path) {
@@ -109,6 +106,13 @@ fn cmd_inspect(args: &[String]) -> i32 {
         }
     };
     match eval_query(&cap, &format!("inspect({id})")) {
+        Ok(out) if out.matched_flow_ids.is_empty() => {
+            eprintln!(
+                "Flow #{id} not found. List flow IDs with nxa query 'flows' {}",
+                shell_path(path)
+            );
+            1
+        }
         Ok(out) => {
             print!("{}", out.text);
             if !out.text.ends_with('\n') {
@@ -159,6 +163,25 @@ fn resolve_src_dir(explicit: Option<&str>, no_src: bool, target: &Path) -> Optio
         .or_else(|| env::current_dir().ok().and_then(|c| discover_repo_root(&c)))
 }
 
+fn shell_path(path: &str) -> String {
+    if path
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"_./-".contains(&byte))
+    {
+        path.to_string()
+    } else {
+        format!("'{}'", path.replace('\'', "'\\''"))
+    }
+}
+
+fn with_capture_path(text: String, path: &str) -> String {
+    if let Some(prefix) = text.strip_suffix(" <file>\n") {
+        format!("{prefix} {}\n", shell_path(path))
+    } else {
+        text
+    }
+}
+
 fn is_supported_capture_file(path: &Path) -> bool {
     let name = path
         .file_name()
@@ -186,6 +209,9 @@ fn collect_capture_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
     paths.sort();
     for p in paths {
+        if p.is_symlink() {
+            continue;
+        }
         if p.is_dir() {
             let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
             if !name.starts_with('.') && name != "node_modules" && name != "target" {
@@ -274,7 +300,7 @@ fn cmd_critique(args: &[String]) -> i32 {
             serde_json::to_string_pretty(&report).unwrap_or_default()
         );
     } else {
-        let formatted = format_critique(&report);
+        let formatted = with_capture_path(format_critique(&report), path_str);
         print!("{formatted}");
         if !formatted.ends_with('\n') {
             println!();
@@ -301,59 +327,71 @@ fn cmd_critique_dir(
 
     let mut clean_count = 0usize;
     let mut failed_reports: Vec<(String, nxa_core::CritiqueReport)> = Vec::new();
+    let mut errors = Vec::new();
 
     for fpath in &files {
-        let Ok(bytes) = fs::read(fpath) else {
-            continue;
-        };
-        let Ok(cap) = parse_capture(&bytes) else {
-            continue;
+        let rel = fpath
+            .strip_prefix(dir)
+            .unwrap_or(fpath)
+            .to_string_lossy()
+            .replace('\\', "/");
+        let cap = match fs::read(fpath)
+            .map_err(nxa_core::NxaError::from)
+            .and_then(|bytes| parse_capture(&bytes))
+        {
+            Ok(cap) => cap,
+            Err(error) => {
+                errors.push((rel, error.to_string()));
+                continue;
+            }
         };
         let mut report = critique(&cap, focus);
-        if report.anomalies.is_empty() {
+        if report.is_clean() {
             clean_count += 1;
         } else {
             if let Some(sd) = src_dir {
                 report.code_pointers = locate_code_pointers(&cap, &report.anomalies, sd, 5);
             }
-            let rel = fpath
-                .strip_prefix(dir)
-                .unwrap_or(fpath)
-                .to_string_lossy()
-                .replace('\\', "/");
             failed_reports.push((rel, report));
         }
     }
 
+    let exit_status = i32::from(!errors.is_empty());
     if as_json {
         let out = serde_json::json!({
             "scanned": files.len(),
             "clean_skipped": clean_count,
+            "errors": errors.iter().map(|(file, error)| serde_json::json!({"file":file,"error":error})).collect::<Vec<_>>(),
             "anomalous_captures": failed_reports.iter().map(|(p, r)| serde_json::json!({
                 "file": p,
                 "report": r
             })).collect::<Vec<_>>()
         });
         println!("{}", serde_json::to_string_pretty(&out).unwrap_or_default());
-        return 0;
+        return exit_status;
     }
 
     println!(
-        "NXA BATCH TRIAGE | {} | {} scanned | {} anomalous | ✓ {} clean captures skipped",
+        "NXA BATCH TRIAGE | {} | {} scanned | {} to review | {} errors | ✓ {} clean captures skipped (network signals, not test verdicts)",
         dir.display(),
         files.len(),
         failed_reports.len(),
+        errors.len(),
         clean_count
     );
+    for (path, error) in &errors {
+        eprintln!("Cannot analyze {path}: {error}");
+    }
     for (rel, report) in &failed_reports {
         println!("\n=== {rel} ===");
-        let formatted = format_critique(report);
+        let formatted =
+            with_capture_path(format_critique(report), &dir.join(rel).to_string_lossy());
         print!("{formatted}");
         if !formatted.ends_with('\n') {
             println!();
         }
     }
-    0
+    exit_status
 }
 
 fn cmd_tap(args: &[String]) -> i32 {
@@ -486,8 +524,9 @@ fn cmd_query(args: &[String]) -> i32 {
     };
     match eval_query(&cap, expr) {
         Ok(out) => {
-            print!("{}", out.text);
-            if !out.text.ends_with('\n') {
+            let text = with_capture_path(out.text, path);
+            print!("{text}");
+            if !text.ends_with('\n') {
                 println!();
             }
             0
@@ -552,8 +591,7 @@ fn cmd_diff(args: &[String]) -> i32 {
     };
     let mut report = diff_captures(&good, &bad);
     if let Some(dir) = resolve_src_dir(src_override, no_src, Path::new(files[1])) {
-        let bad_crit = critique(&bad, CritiqueFocus::All);
-        report.code_pointers = locate_code_pointers(&bad, &bad_crit.anomalies, &dir, 5);
+        report.code_pointers = locate_diff_code_pointers(&bad, &report, &dir, 5);
     }
     if as_json {
         println!(
@@ -561,7 +599,7 @@ fn cmd_diff(args: &[String]) -> i32 {
             serde_json::to_string_pretty(&report).unwrap_or_default()
         );
     } else {
-        let formatted = format_diff(&report);
+        let formatted = with_capture_path(format_diff(&report), files[1]);
         print!("{formatted}");
         if !formatted.ends_with('\n') {
             println!();
@@ -811,7 +849,7 @@ fn cmd_curl(args: &[String]) -> i32 {
     } else if let Some(id) = parse_flow_id_arg(&args[1]) {
         (id, args[0].as_str())
     } else {
-        eprintln!("Invalid flow id '{}'", args[0]);
+        eprintln!("Invalid flow id (expected e.g. @f1)");
         return 2;
     };
     let bytes = match fs::read(path) {

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 88" width="88" height="88" role="img" aria-labelledby="title desc">
+  <title id="title">NXA</title>
+  <desc id="desc">Two crossing network tracks form an X.</desc>
+
+  <path fill="#a7b4c8" d="M9 20 21 12 55 46 45 56Z"/>
+  <path fill="#556884" d="m45 56 10-10 24 22-12 8Z"/>
+  <path fill="#3659d9" d="M67 12 79 20 21 76 9 68Z"/>
+  <path fill="#6889f3" d="m67 12 12 8-25 24-6-13Z"/>
+  <path fill="#253da6" d="m9 68 21-20 6 14-15 14Z"/>
+</svg>

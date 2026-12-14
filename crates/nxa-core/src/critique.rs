@@ -1,15 +1,16 @@
 //! 15 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
 
 use crate::model::{
-    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, Flow, FusedEvidence,
-    PayloadFault, Severity, TransportFault,
+    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, FailureObservation,
+    Flow, FusedEvidence, PayloadFault, Severity, TransportFault,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
     let mut anomalies = Vec::new();
 
-    detect_auth_refresh_race(&capture.flows, &mut anomalies);
+    let successes = capture.later_successes();
+    detect_auth_refresh_race(&capture.flows, &successes, &mut anomalies);
     detect_redirect_auth_strip(&capture.flows, &mut anomalies);
     detect_cors_preflight_failure(&capture.flows, &mut anomalies);
     detect_silent_http200_fault(&capture.flows, &mut anomalies);
@@ -25,6 +26,7 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
     detect_schema_validation_reject(&capture.flows, &mut anomalies);
     detect_redirect_loop_or_proto_mismatch(&capture.flows, &mut anomalies);
 
+    let total_anomalies = anomalies.len();
     anomalies.retain(|a| a.kind.matches_focus(focus));
     anomalies.sort_by_key(|a| match a.severity {
         Severity::Critical => 0,
@@ -34,12 +36,60 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
 
     populate_fused_evidence(&capture.flows, &mut anomalies);
 
-    let failed_flows = capture.flows.iter().filter(|f| f.is_failed()).count();
+    let covered: HashSet<_> = anomalies
+        .iter()
+        .flat_map(|anomaly| {
+            anomaly
+                .primary_flow_id
+                .into_iter()
+                .chain(anomaly.related_flow_ids.iter().copied())
+        })
+        .collect();
+    let mut failed: Vec<_> = capture
+        .flows
+        .iter()
+        .filter(|flow| flow.is_failed())
+        .collect();
+    let failed_flows = failed.len();
+    failed.retain(|flow| !covered.contains(&flow.id));
+    failed.sort_by_key(|flow| {
+        (
+            flow.is_static_asset(),
+            successes.contains_key(&flow.id),
+            (400..500).contains(&flow.status),
+            matches!(flow.method.as_str(), "GET" | "HEAD"),
+        )
+    });
+    let observations = failed
+        .into_iter()
+        .take(3)
+        .map(|flow| FailureObservation {
+            flow_id: flow.id,
+            method: flow.method.clone(),
+            path: flow.path.clone(),
+            status: flow.status,
+            static_asset: flow.is_static_asset(),
+            later_success: successes.get(&flow.id).copied(),
+            response: flow
+                .res_body_preview
+                .as_deref()
+                .or_else(|| (flow.status == 0).then_some(flow.status_text.as_str()))
+                .filter(|body| !body.trim().is_empty())
+                .map(|body| truncate_inline(body, 160)),
+        })
+        .collect();
 
     CritiqueReport {
         total_flows: capture.flows.len(),
         failed_flows,
         duration_ms: capture.total_duration_ms(),
+        filtered_out: anomalies.len() != total_anomalies,
+        first_missing_body_id: capture
+            .flows
+            .iter()
+            .find(|flow| flow.missing_response_body())
+            .map(|flow| flow.id),
+        observations,
         anomalies,
         vault: capture.vault.clone(),
         code_pointers: Vec::new(),
@@ -47,9 +97,13 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
 }
 
 pub fn format_critique(report: &CritiqueReport) -> String {
-    if report.anomalies.is_empty() {
+    if report.total_flows == 0 && report.anomalies.is_empty() {
+        return "No analyzable flows. Check DNS/TLS metadata or export a HAR with response bodies."
+            .into();
+    }
+    if report.is_clean() {
         return format!(
-            "OK: {} flows clean (0 anomalies, {} secrets vaulted)",
+            "OK: {} flows clean (0 anomalies, {} secrets vaulted); network evidence only, not a test verdict",
             report.total_flows,
             report.vault.total_redacted()
         );
@@ -57,12 +111,40 @@ pub fn format_critique(report: &CritiqueReport) -> String {
 
     let mut out = String::new();
     out.push_str(&format!(
-        "NXA CRITIQUE | {} flows ({} failed) | {:.0}ms window | {} root-cause anomalies\n",
+        "NXA CRITIQUE | {} flows ({} with error signals) | {:.0}ms window | detector matches: {}\nNetwork evidence only, not a test verdict.\n",
         report.total_flows,
         report.failed_flows,
         report.duration_ms,
         report.anomalies.len()
     ));
+    if report.filtered_out {
+        out.push_str("Some matches hidden by --focus; use --focus all for the full report.\n");
+    }
+    if let Some(id) = report.first_missing_body_id {
+        out.push_str(&format!("Incomplete evidence: response body unavailable at @f{id}; export a HAR with response bodies to check application errors.\n"));
+    }
+    if !report.observations.is_empty() {
+        out.push_str("\nObserved responses (sample; verify expected status and retries):\n");
+        for observation in &report.observations {
+            out.push_str(&format!(
+                "  @f{} {} {} -> {}",
+                observation.flow_id, observation.method, observation.path, observation.status
+            ));
+            if observation.status == 0 {
+                out.push_str(" (no response)");
+            }
+            if observation.static_asset {
+                out.push_str(" (static asset)");
+            }
+            if let Some(id) = observation.later_success {
+                out.push_str(&format!(" (later success @f{id})"));
+            }
+            if let Some(response) = &observation.response {
+                out.push_str(&format!(" | {response}"));
+            }
+            out.push('\n');
+        }
+    }
 
     for (idx, a) in report.anomalies.iter().enumerate() {
         let sev = match a.severity {
@@ -88,28 +170,38 @@ pub fn format_critique(report: &CritiqueReport) -> String {
                 out.push_str(&format!("   Headers: {}\n", fe.key_headers.join(" | ")));
             }
             if let Some(ref snippet) = fe.error_snippet {
-                out.push_str(&format!("   Payload: {}\n", snippet));
+                if !a.evidence.contains(snippet) {
+                    out.push_str(&format!("   Payload: {}\n", snippet));
+                }
             }
         }
-        out.push_str(&format!("   Fix: {}\n", a.fix_hint));
+        out.push_str(&format!("   Next: {}\n", a.fix_hint));
     }
 
-    if !report.code_pointers.is_empty() {
-        out.push_str("\nCODE POINTERS (wire -> repo):\n");
-        for cp in &report.code_pointers {
-            out.push_str(&format!("  {}:{} | {}\n", cp.file, cp.line, cp.preview));
-        }
-    }
+    crate::locator::format_code_pointers(&mut out, &report.code_pointers);
 
     out.push_str(&format!(
-        "\n[VAULT] Redacted {} secrets (jwt:{} bearer:{} cookie:{} other:{}) | 0 raw secrets emitted\n",
+        "\n[VAULT] Redacted {} secrets (jwt:{} bearer:{} cookie:{} other:{})\n",
         report.vault.total_redacted(),
         report.vault.jwt_count,
         report.vault.bearer_count,
         report.vault.cookie_count,
         report.vault.secret_count
     ));
-    if let Some(first_id) = report.anomalies.iter().find_map(|a| a.primary_flow_id) {
+    let urgent = report.observations.iter().find(|item| {
+        !item.static_asset
+            && item.later_success.is_none()
+            && (item.status >= 500 || item.status == 0)
+    });
+    if let Some(first_id) = report
+        .anomalies
+        .iter()
+        .filter(|anomaly| anomaly.severity != Severity::Medium)
+        .find_map(|a| a.primary_flow_id)
+        .or_else(|| urgent.map(|item| item.flow_id))
+        .or_else(|| report.anomalies.iter().find_map(|a| a.primary_flow_id))
+        .or_else(|| report.observations.first().map(|item| item.flow_id))
+    {
         out.push_str(&format!("Drill down: nxa inspect @f{first_id} <file>\n"));
     }
 
@@ -160,7 +252,11 @@ fn is_auth_endpoint(path: &str) -> bool {
 }
 
 // 1. AUTH_REFRESH_RACE
-fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
+fn detect_auth_refresh_race(
+    flows: &[Flow],
+    successes: &HashMap<usize, usize>,
+    out: &mut Vec<Anomaly>,
+) {
     let auth_flows: Vec<&Flow> = flows
         .iter()
         .filter(|f| {
@@ -169,32 +265,38 @@ fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
         .collect();
 
     for f in flows {
-        if f.status != 401 && f.status != 403 {
+        if !matches!(f.status, 401 | 403) || successes.contains_key(&f.id) || f.is_static_asset() {
             continue;
         }
-        let expired_tok = f.req_tokens.iter().find(|t| t.contains("EXPIRED("));
-        let nearby_refresh = auth_flows.iter().find(|af| {
-            let delta = (f.started_ms - af.started_ms).abs();
-            delta <= 5000.0 && af.res_tokens.iter().any(|nt| !f.req_tokens.contains(nt))
+        let Some(sent) = f
+            .req_tokens
+            .iter()
+            .find(|token| token.starts_with("<JWT#") && token.contains("EXPIRED("))
+        else {
+            continue;
+        };
+        let subject = sent.split_whitespace().nth(1);
+        let nearby_refresh = auth_flows.iter().find_map(|af| {
+            if !af.host.eq_ignore_ascii_case(&f.host)
+                || af.started_ms > f.started_ms + f.duration_ms
+                || f.started_ms > af.started_ms + af.duration_ms
+                || subject == Some("sub:none")
+            {
+                return None;
+            }
+            af.res_tokens
+                .iter()
+                .find(|issued| {
+                    issued.starts_with("<JWT#")
+                        && issued.contains("exp:VALID(")
+                        && issued.split_whitespace().nth(1) == subject
+                })
+                .map(|issued| (af, issued))
         });
 
-        if let Some(af) = nearby_refresh {
-            let sent = f
-                .req_tokens
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "<none>".to_string());
-            let issued = af
-                .res_tokens
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "<new>".to_string());
+        if let Some((af, issued)) = nearby_refresh {
             let delta_ms = (af.started_ms + af.duration_ms) - f.started_ms;
-            let timing_note = if delta_ms >= 0.0 {
-                format!("{:.0}ms before #{} finished refreshing", delta_ms, af.id)
-            } else {
-                format!("{:.0}ms after #{} issued new token", -delta_ms, af.id)
-            };
+            let timing_note = format!("{:.0}ms before #{} finished refreshing", delta_ms, af.id);
             out.push(Anomaly {
                 fused_evidence: None,
                 kind: AnomalyKind::AuthRefreshRace,
@@ -202,7 +304,7 @@ fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 primary_flow_id: Some(f.id),
                 related_flow_ids: vec![af.id],
                 title: format!(
-                    "{} {} -> {} (stale token race with #{})",
+                    "{} {} -> {} (possible stale token race with #{})",
                     f.method, f.path, f.status, af.id
                 ),
                 evidence: format!(
@@ -211,15 +313,15 @@ fn detect_auth_refresh_race(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 ),
                 fix_hint: "Await single-flight token refresh promise before dispatching concurrent API requests, or retry once on 401 with the newly issued token.".to_string(),
             });
-        } else if let Some(exp) = expired_tok {
+        } else {
             out.push(Anomaly {
                 fused_evidence: None,
                 kind: AnomalyKind::AuthRefreshRace,
-                severity: Severity::Critical,
+                severity: Severity::Medium,
                 primary_flow_id: Some(f.id),
                 related_flow_ids: Vec::new(),
                 title: format!("{} {} -> {} with expired JWT", f.method, f.path, f.status),
-                evidence: format!("Flow #{} sent expired token {}.", f.id, exp),
+                evidence: format!("Flow #{} sent expired token {}; no matching overlapping refresh observed.", f.id, sent),
                 fix_hint: "Proactively refresh access tokens before exp skew window (e.g. 30s before expiry).".to_string(),
             });
         }
@@ -406,12 +508,12 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
             out.push(Anomaly {
                 fused_evidence: None,
                 kind: AnomalyKind::SilentHttp200Fault,
-                severity: Severity::High,
+                severity: Severity::Medium,
                 primary_flow_id: Some(f.id),
                 related_flow_ids: Vec::new(),
-                title: format!("Silent error payload inside HTTP 200 ({} {})", f.method, f.path),
-                evidence: format!("Flow #{} returned 200 OK with error body: {}", f.id, snippet),
-                fix_hint: "Inspect application-level error fields (GraphQL errors / success:false / error) and map them to explicit error handling.".to_string(),
+                title: format!("Application error signal in HTTP 200 ({} {})", f.method, f.path),
+                evidence: format!("Flow #{} returned 200 OK. Payload: {}", f.id, snippet),
+                fix_hint: "Check whether the rejection was expected by the test or API contract. If not, compare the submitted fields with the caller and response.".to_string(),
             });
         }
     }
@@ -421,7 +523,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
 fn detect_n_plus_one_waterfall(flows: &[Flow], out: &mut Vec<Anomaly>) {
     let mut groups: HashMap<(String, String, String), Vec<&Flow>> = HashMap::new();
     for f in flows {
-        if f.method == "DNS" || f.method == "TCP" || f.method == "TLS" {
+        if f.method == "DNS" || f.method == "TCP" || f.method == "TLS" || f.is_static_asset() {
             continue;
         }
         let norm = normalize_path(&f.path);
@@ -435,7 +537,11 @@ fn detect_n_plus_one_waterfall(flows: &[Flow], out: &mut Vec<Anomaly>) {
     }
 
     for ((method, host, norm_path), mut group) in groups {
-        if group.len() < 6 {
+        if group.len() < 6
+            || group
+                .iter()
+                .all(|flow| flow.path == group[0].path && flow.query == group[0].query)
+        {
             continue;
         }
         group.sort_by(|a, b| {
@@ -452,7 +558,7 @@ fn detect_n_plus_one_waterfall(flows: &[Flow], out: &mut Vec<Anomaly>) {
         let sum_ms: f64 = group.iter().map(|f| f.duration_ms).sum();
         let max_single_ms = group.iter().map(|f| f.duration_ms).fold(0.0_f64, f64::max);
 
-        if wall_ms <= 30_000.0 {
+        if max_single_ms > 0.0 && wall_ms >= 2.0 * max_single_ms && wall_ms <= 30_000.0 {
             let ids: Vec<usize> = group.iter().map(|f| f.id).collect();
             out.push(Anomaly {
                 fused_evidence: None,
@@ -460,7 +566,7 @@ fn detect_n_plus_one_waterfall(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 severity: Severity::Medium,
                 primary_flow_id: ids.first().copied(),
                 related_flow_ids: ids.iter().skip(1).copied().collect(),
-                title: format!("N+1 waterfall: {}x {} {}", group.len(), method, norm_path),
+                title: format!("Possible N+1 waterfall: {}x {} {}", group.len(), method, norm_path),
                 evidence: format!(
                     "{} requests to {}{} totaled {:.0}ms cumulative ({:.0}ms wall time vs ~{:.0}ms if batched/parallelized).",
                     group.len(), host, norm_path, sum_ms, wall_ms, max_single_ms
@@ -692,18 +798,18 @@ fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
 
 // 10. RATE_LIMIT_RETRY_STORM
 fn detect_rate_limit_retry_storm(flows: &[Flow], out: &mut Vec<Anomaly>) {
-    let mut groups: HashMap<(String, String, String), Vec<&Flow>> = HashMap::new();
+    let mut groups = HashMap::new();
     for f in flows {
         if f.method == "DNS" || f.method == "TCP" || f.method == "TLS" {
             continue;
         }
         groups
-            .entry((f.method.clone(), f.host.clone(), normalize_path(&f.path)))
-            .or_default()
+            .entry((&f.method, &f.host, &f.path, &f.query, &f.req_body_preview))
+            .or_insert_with(Vec::new)
             .push(f);
     }
 
-    for ((method, host, norm_path), mut group) in groups {
+    for ((method, host, norm_path, _, _), mut group) in groups {
         group.sort_by(|a, b| {
             a.started_ms
                 .partial_cmp(&b.started_ms)
@@ -741,7 +847,7 @@ fn detect_rate_limit_retry_storm(flows: &[Flow], out: &mut Vec<Anomaly>) {
                     min_delta_ms = delta;
                 }
                 if let Some(ra) = retry_after_ms {
-                    if delta + 1.0 < ra {
+                    if delta + 1.0 >= f.duration_ms && delta - f.duration_ms + 1.0 < ra {
                         retry_after_violations += 1;
                     }
                 } else if delta < 100.0 {

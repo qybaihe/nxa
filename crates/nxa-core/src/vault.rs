@@ -15,6 +15,13 @@ const SENSITIVE_HEADERS: &[&str] = &[
 ];
 
 const SENSITIVE_KEYS: &[&str] = &[
+    "authorization",
+    "cookie",
+    "set_cookie",
+    "session",
+    "sessionid",
+    "session_id",
+    "x_api_key",
     "token",
     "access_token",
     "accesstoken",
@@ -36,6 +43,41 @@ const SENSITIVE_KEYS: &[&str] = &[
     "private_key",
     "privatekey",
 ];
+
+pub(crate) fn sensitive_key(key: &str) -> bool {
+    let normalized = key.replace('-', "_");
+    SENSITIVE_KEYS.contains(&normalized.as_str())
+        || [
+            "_token",
+            "_secret",
+            "_password",
+            "_api_key",
+            "_signature",
+            "_authorization",
+        ]
+        .iter()
+        .any(|suffix| normalized.ends_with(suffix))
+}
+
+fn query_key(key: &str) -> String {
+    let mut decoded = String::new();
+    let mut rest = key;
+    while let Some((before, after)) = rest.split_once('%') {
+        decoded.push_str(before);
+        if let Some(byte) = after
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+        {
+            decoded.push(char::from(byte));
+            rest = &after[2..];
+        } else {
+            decoded.push('%');
+            rest = after;
+        }
+    }
+    decoded.push_str(rest);
+    decoded.to_ascii_lowercase()
+}
 
 /// Zero-Leak Semantic Fingerprint Vault.
 /// Deterministically maps identical raw secrets to stable `#N` tokens
@@ -88,12 +130,12 @@ impl SecretVault {
 
     /// Scrub a header value and return `(scrubbed_value, extracted_token_fingerprints)`.
     pub fn scrub_header(&mut self, name: &str, value: &str, now_sec: i64) -> (String, Vec<String>) {
-        let lower = name.to_ascii_lowercase();
+        let lower = name.trim().to_ascii_lowercase();
         let mut tokens = Vec::new();
 
         if lower == "authorization" || lower == "proxy-authorization" {
             let trimmed = value.trim();
-            if let Some((scheme, rest)) = trimmed.split_once(' ') {
+            if let Some((scheme, rest)) = trimmed.split_once(char::is_whitespace) {
                 let rest = rest.trim();
                 if is_jwt(rest) {
                     let fp = self.fingerprint_jwt(rest, now_sec);
@@ -162,7 +204,7 @@ impl SecretVault {
             }
         }
 
-        if SENSITIVE_HEADERS.contains(&lower.as_str()) {
+        if SENSITIVE_HEADERS.contains(&lower.as_str()) || sensitive_key(&lower) {
             let trimmed = value.trim();
             let fp = if is_jwt(trimmed) {
                 self.fingerprint_jwt(trimmed, now_sec)
@@ -173,10 +215,30 @@ impl SecretVault {
             return (fp, tokens);
         }
 
-        // Even on non-sensitive headers, scrub any embedded JWTs
-        let (scrubbed, jwts) = self.scrub_embedded_jwts(value, now_sec);
-        tokens.extend(jwts);
-        (scrubbed, tokens)
+        if matches!(
+            lower.as_str(),
+            "location" | "referer" | "referrer" | "content-location"
+        ) {
+            let url = value.split('#').next().unwrap_or_default();
+            let (base, query) = url
+                .split_once('?')
+                .map_or((url, None), |(base, query)| (base, Some(query)));
+            let mut base = base.to_string();
+            if let Some((scheme, rest)) = base.split_once("://") {
+                if let Some((_, host)) = rest.split_once('@') {
+                    base = format!("{scheme}://{host}");
+                }
+            }
+            let (mut clean, mut tokens) = self.scrub_text(&base, now_sec);
+            if let Some(query) = query {
+                let (query, found) = self.scrub_query(query, now_sec);
+                clean.push('?');
+                clean.push_str(&query);
+                tokens.extend(found);
+            }
+            return (clean, tokens);
+        }
+        self.scrub_text(value, now_sec)
     }
 
     /// Scrub query string parameters, returning `(scrubbed_query, extracted_tokens)`.
@@ -188,20 +250,24 @@ impl SecretVault {
                 continue;
             }
             if let Some((k, v)) = pair.split_once('=') {
-                let kl = k.to_ascii_lowercase();
+                let kl = query_key(k);
                 if is_jwt(v) {
                     let fp = self.fingerprint_jwt(v, now_sec);
                     tokens.push(fp.clone());
                     out.push(format!("{k}={fp}"));
-                } else if SENSITIVE_KEYS.contains(&kl.as_str()) {
+                } else if sensitive_key(&kl) {
                     let fp = self.fingerprint_secret(&kl, v);
                     tokens.push(fp.clone());
                     out.push(format!("{k}={fp}"));
                 } else {
-                    out.push(pair.to_string());
+                    let (value, found) = self.scrub_text(v, now_sec);
+                    tokens.extend(found);
+                    out.push(format!("{k}={value}"));
                 }
             } else {
-                out.push(pair.to_string());
+                let (clean, found) = self.scrub_text(pair, now_sec);
+                tokens.extend(found);
+                out.push(clean);
             }
         }
         (out.join("&"), tokens)
@@ -209,24 +275,75 @@ impl SecretVault {
 
     /// Scrub a text, JSON, or form-urlencoded body, returning `(scrubbed_body, extracted_tokens)`.
     pub fn scrub_body(&mut self, body: &str, now_sec: i64) -> (String, Vec<String>) {
+        self.scrub_payload(body, now_sec, true)
+    }
+
+    pub(crate) fn scrub_request_body(&mut self, body: &str, now_sec: i64) -> (String, Vec<String>) {
+        self.scrub_payload(body, now_sec, false)
+    }
+
+    fn scrub_payload(
+        &mut self,
+        body: &str,
+        now_sec: i64,
+        preserve_error_codes: bool,
+    ) -> (String, Vec<String>) {
         let mut tokens = Vec::new();
         if let Ok(mut val) = serde_json::from_str::<serde_json::Value>(body) {
-            self.scrub_json_value(&mut val, now_sec, &mut tokens);
-            let s = serde_json::to_string(&val).unwrap_or_else(|_| body.to_string());
-            return (s, tokens);
+            self.scrub_json_value(&mut val, now_sec, &mut tokens, preserve_error_codes);
+            return (val.to_string(), tokens);
         }
         // Handle application/x-www-form-urlencoded bodies
-        if body.contains('=') && !body.contains('\n') && !body.trim_start().starts_with('<') {
-            let (sq, toks) = self.scrub_query(body, now_sec);
-            tokens.extend(toks);
-            let (final_s, pref_toks) = self.scrub_prefixed_secrets(&sq);
-            tokens.extend(pref_toks);
-            return (final_s, tokens);
+        if body.split_once('=').is_some_and(|(key, _)| {
+            !key.is_empty()
+                && key
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"-_.%[]".contains(&byte))
+        }) && !body.contains('\n')
+        {
+            return self.scrub_query(body, now_sec);
         }
-        let (scrubbed, jwts) = self.scrub_embedded_jwts(body, now_sec);
-        tokens.extend(jwts);
+        self.scrub_text(body, now_sec)
+    }
+
+    pub(crate) fn scrub_text(&mut self, text: &str, now_sec: i64) -> (String, Vec<String>) {
+        if text.contains('\n') {
+            let mut tokens = Vec::new();
+            let lines = text
+                .split('\n')
+                .map(|line| {
+                    let (clean, found) = self.scrub_text(line, now_sec);
+                    tokens.extend(found);
+                    clean
+                })
+                .collect::<Vec<_>>();
+            return (lines.join("\n"), tokens);
+        }
+        let (scrubbed, mut tokens) = self.scrub_embedded_jwts(text, now_sec);
         let (final_s, pref_toks) = self.scrub_prefixed_secrets(&scrubbed);
         tokens.extend(pref_toks);
+        let lower = final_s.to_ascii_lowercase();
+        for (separator, delimiter) in lower.match_indices(['=', ':', ' ', '\t']) {
+            let assignment = matches!(delimiter, "=" | ":");
+            let mut prefix = &lower[..separator];
+            if assignment {
+                prefix = prefix.trim_end_matches([' ', '\t', '\'', '"']);
+            }
+            let key = prefix
+                .rsplit(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '_'))
+                .next()
+                .unwrap_or_default();
+            let value = &final_s[separator + 1..];
+            let fp = if !assignment && matches!(key, "bearer" | "basic") {
+                self.fingerprint_bearer(key, value)
+            } else if assignment && key != "code" && sensitive_key(key) {
+                self.fingerprint_secret(key, value)
+            } else {
+                continue;
+            };
+            tokens.push(fp.clone());
+            return (format!("{}{fp}", &final_s[..=separator]), tokens);
+        }
         (final_s, tokens)
     }
 
@@ -276,15 +393,17 @@ impl SecretVault {
         val: &mut serde_json::Value,
         now_sec: i64,
         tokens: &mut Vec<String>,
+        preserve_error_codes: bool,
     ) {
         match val {
             serde_json::Value::Object(map) => {
                 for (k, v) in map.iter_mut() {
                     let kl = k.to_ascii_lowercase();
-                    if SENSITIVE_KEYS.contains(&kl.as_str()) {
+                    if sensitive_key(&kl) {
                         if let Some(s) = v.as_str() {
                             // Preserve non-secret SCREAMING_SNAKE_CASE error codes (e.g. GraphQL extensions.code = "TENANT_MISMATCH")
-                            let is_error_enum_code = kl == "code"
+                            let is_error_enum_code = preserve_error_codes
+                                && kl == "code"
                                 && !s.is_empty()
                                 && s.len() <= 48
                                 && s.chars().all(|c| {
@@ -301,14 +420,21 @@ impl SecretVault {
                                 *v = serde_json::Value::String(fp);
                                 continue;
                             }
+                        } else if (!preserve_error_codes || kl != "code" || !v.is_number())
+                            && !v.is_null()
+                        {
+                            let fp = self.fingerprint_secret(&kl, &v.to_string());
+                            tokens.push(fp.clone());
+                            *v = serde_json::Value::String(fp);
+                            continue;
                         }
                     }
-                    self.scrub_json_value(v, now_sec, tokens);
+                    self.scrub_json_value(v, now_sec, tokens, preserve_error_codes);
                 }
             }
             serde_json::Value::Array(arr) => {
                 for item in arr.iter_mut() {
-                    self.scrub_json_value(item, now_sec, tokens);
+                    self.scrub_json_value(item, now_sec, tokens, preserve_error_codes);
                 }
             }
             serde_json::Value::String(s) => {
@@ -317,10 +443,8 @@ impl SecretVault {
                     tokens.push(fp.clone());
                     *s = fp;
                 } else {
-                    let (scrubbed, jwts) = self.scrub_embedded_jwts(s, now_sec);
-                    tokens.extend(jwts);
-                    let (final_s, pref_toks) = self.scrub_prefixed_secrets(&scrubbed);
-                    tokens.extend(pref_toks);
+                    let (final_s, found) = self.scrub_text(s, now_sec);
+                    tokens.extend(found);
                     *s = final_s;
                 }
             }

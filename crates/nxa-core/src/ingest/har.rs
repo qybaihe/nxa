@@ -1,6 +1,7 @@
 use crate::error::{NxaError, Result};
 use crate::model::{Capture, CaptureFormat, Flow, Header, PayloadFault, TimingPhases};
 use crate::vault::SecretVault;
+use base64::Engine;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
@@ -10,7 +11,6 @@ struct HarRoot {
 
 #[derive(Deserialize)]
 struct HarLog {
-    #[serde(default)]
     entries: Vec<HarEntry>,
 }
 
@@ -53,14 +53,16 @@ struct HarRequest {
     #[serde(default)]
     headers: Vec<HarNameValue>,
     #[serde(rename = "postData")]
-    post_data: Option<HarPostData>,
+    post_data: Option<HarContent>,
     #[serde(rename = "bodySize", default)]
     body_size: i64,
 }
 
 #[derive(Deserialize)]
 struct HarResponse {
-    status: u16,
+    status: i32,
+    #[serde(rename = "_failureText")]
+    failure_text: Option<String>,
     #[serde(rename = "statusText", default)]
     status_text: String,
     #[serde(default)]
@@ -78,15 +80,66 @@ struct HarNameValue {
 }
 
 #[derive(Deserialize)]
-struct HarPostData {
-    text: Option<String>,
-}
-
-#[derive(Deserialize)]
 struct HarContent {
     #[serde(default)]
     size: i64,
     text: Option<String>,
+    #[serde(rename = "mimeType", default)]
+    mime_type: String,
+    encoding: Option<String>,
+    #[serde(rename = "_sha1")]
+    sha1: Option<String>,
+    #[serde(rename = "_file")]
+    file: Option<String>,
+}
+
+impl HarContent {
+    fn resolve_text(
+        &mut self,
+        read_resource: &mut impl FnMut(&str) -> Result<Vec<u8>>,
+    ) -> Result<()> {
+        let mime = self.mime_type.to_ascii_lowercase();
+        let encoding = self.encoding.as_deref().unwrap_or_default();
+        let resource = self
+            .sha1
+            .as_ref()
+            .map(|hash| format!("resources/{hash}"))
+            .or_else(|| self.file.take())
+            .filter(|_| self.text.as_deref().unwrap_or_default().is_empty());
+        if resource.is_none() && encoding.is_empty() {
+            return Ok(());
+        }
+        if !mime.is_empty()
+            && !mime.contains("json")
+            && !mime.starts_with("text/plain")
+            && !mime.starts_with("text/event-stream")
+            && !mime.contains("graphql")
+            && !mime.contains("x-www-form-urlencoded")
+        {
+            self.text = None;
+            return Ok(());
+        }
+        let bytes = if let Some(name) = resource {
+            read_resource(&name)?
+        } else if encoding.eq_ignore_ascii_case("base64") {
+            base64::engine::general_purpose::STANDARD
+                .decode(self.text.take().unwrap_or_default())
+                .map_err(|_| NxaError::HarParse("invalid base64 HAR response".into()))?
+        } else {
+            return Err(NxaError::HarParse(
+                "unsupported HAR response encoding".into(),
+            ));
+        };
+        self.size = bytes.len() as i64;
+        self.text = match String::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(_) if mime.contains("json") => {
+                return Err(NxaError::HarParse("invalid UTF-8 in JSON response".into()))
+            }
+            Err(_) => None,
+        };
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -108,20 +161,29 @@ struct HarTimings {
 }
 
 pub fn parse_har(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
-    let root: HarRoot =
-        serde_json::from_slice(bytes).map_err(|e| NxaError::HarParse(e.to_string()))?;
-    Ok(parse_har_entries(
-        root.log.entries,
-        CaptureFormat::Har,
-        vault,
-    ))
+    parse_har_entries(har_entries(bytes)?, CaptureFormat::Har, vault, |_| {
+        Err(NxaError::HarParse(
+            "external HAR response; use the complete ZIP or export with embedded content".into(),
+        ))
+    })
+}
+
+pub(crate) fn har_entries(bytes: &[u8]) -> Result<Vec<HarEntry>> {
+    let root: HarRoot = serde_json::from_slice(bytes).map_err(|error| {
+        NxaError::HarParse(format!("HAR JSON or schema error at line {}, column {}; check log.entries, request and response", error.line(), error.column()))
+    })?;
+    Ok(root.log.entries)
 }
 
 pub(crate) fn parse_har_entries(
     entries: Vec<HarEntry>,
     format: CaptureFormat,
     vault: &mut SecretVault,
-) -> Capture {
+    mut read_resource: impl FnMut(&str) -> Result<Vec<u8>>,
+) -> Result<Capture> {
+    if entries.is_empty() {
+        return Err(NxaError::EmptyCapture);
+    }
     let mut parsed_times: Vec<(i64, f64)> = Vec::with_capacity(entries.len());
     for entry in &entries {
         let (sec, ms_frac) = parse_iso8601_unix(&entry.started_date_time).unwrap_or((0, 0.0));
@@ -136,7 +198,16 @@ pub(crate) fn parse_har_entries(
     let base_ms = if min_ms.is_finite() { min_ms } else { 0.0 };
 
     let mut flows = Vec::with_capacity(entries.len());
-    for (idx, entry) in entries.into_iter().enumerate() {
+    for (idx, mut entry) in entries.into_iter().enumerate() {
+        if entry.request.method.trim().is_empty()
+            || entry.request.url.trim().is_empty()
+            || !matches!(entry.response.status, -1 | 0 | 100..=599)
+        {
+            return Err(NxaError::HarParse(format!(
+                "invalid request or response status in entry {}",
+                idx + 1
+            )));
+        }
         let (ts_sec, abs_ms) = parsed_times[idx];
         let started_ms = if abs_ms > 0.0 {
             (abs_ms - base_ms).max(0.0)
@@ -145,8 +216,13 @@ pub(crate) fn parse_har_entries(
         };
 
         let (scheme, host, path, raw_query) = split_url(&entry.request.url);
-        let mut req_tokens = Vec::new();
-        let mut res_tokens = Vec::new();
+        let (path, mut req_tokens) = vault.scrub_text(&path, ts_sec);
+        let status = entry.response.status.max(0) as u16;
+        let status_text = entry
+            .response
+            .failure_text
+            .unwrap_or(entry.response.status_text);
+        let (status_text, mut res_tokens) = vault.scrub_text(&status_text, ts_sec);
 
         let query = raw_query.map(|q| {
             let (sq, toks) = vault.scrub_query(&q, ts_sec);
@@ -168,15 +244,15 @@ pub(crate) fn parse_har_entries(
         let mut grpc_status = None;
         let mut expected_content_length: Option<usize> = None;
         for h in entry.response.headers {
-            if h.name.eq_ignore_ascii_case("grpc-status") {
-                grpc_status = Some(h.value.trim().to_string());
-            }
             if h.name.eq_ignore_ascii_case("content-length") {
                 if let Ok(cl) = h.value.trim().parse::<usize>() {
                     expected_content_length = Some(cl);
                 }
             }
             let (sv, toks) = vault.scrub_header(&h.name, &h.value, ts_sec);
+            if h.name.eq_ignore_ascii_case("grpc-status") {
+                grpc_status = Some(sv.trim().to_string());
+            }
             res_tokens.extend(toks);
             res_headers.push(Header {
                 name: h.name,
@@ -184,14 +260,18 @@ pub(crate) fn parse_har_entries(
             });
         }
 
+        if let Some(data) = &mut entry.request.post_data {
+            data.resolve_text(&mut read_resource)?;
+        }
         let req_body_preview = entry.request.post_data.and_then(|pd| pd.text).map(|t| {
-            let (sb, toks) = vault.scrub_body(&t, ts_sec);
+            let (sb, toks) = vault.scrub_request_body(&t, ts_sec);
             req_tokens.extend(toks);
             truncate_preview(sb, 512)
         });
 
         let (res_body_raw_len, mut res_body_preview) = match entry.response.content {
-            Some(c) => {
+            Some(mut c) => {
+                c.resolve_text(&mut read_resource)?;
                 let actual_len = c
                     .text
                     .as_ref()
@@ -200,7 +280,7 @@ pub(crate) fn parse_har_entries(
                 let preview = c.text.map(|t| {
                     let (sb, toks) = vault.scrub_body(&t, ts_sec);
                     res_tokens.extend(toks);
-                    truncate_preview(sb, 1024)
+                    response_preview(sb)
                 });
                 (actual_len, preview)
             }
@@ -211,8 +291,13 @@ pub(crate) fn parse_har_entries(
         if !entry.ws_messages.is_empty() {
             let mut ws_snippets = Vec::new();
             for msg in &entry.ws_messages {
-                let (scrubbed, toks) = vault.scrub_body(&msg.data, ts_sec);
-                if msg.msg_type.eq_ignore_ascii_case("send") {
+                let sending = msg.msg_type.eq_ignore_ascii_case("send");
+                let (scrubbed, toks) = if sending {
+                    vault.scrub_request_body(&msg.data, ts_sec)
+                } else {
+                    vault.scrub_body(&msg.data, ts_sec)
+                };
+                if sending {
                     req_tokens.extend(toks);
                 } else {
                     res_tokens.extend(toks);
@@ -221,11 +306,7 @@ pub(crate) fn parse_har_entries(
                     }
                 }
                 if ws_snippets.len() < 4 || detect_ws_frame_error(&scrubbed).is_some() {
-                    let dir = if msg.msg_type.eq_ignore_ascii_case("send") {
-                        "SEND"
-                    } else {
-                        "RECV"
-                    };
+                    let dir = if sending { "SEND" } else { "RECV" };
                     ws_snippets.push(format!("[WS {dir}] {}", truncate_preview(scrubbed, 160)));
                 }
             }
@@ -241,7 +322,16 @@ pub(crate) fn parse_har_entries(
         }
 
         let payload_fault = if let Some(expected) = expected_content_length {
-            if expected > 0 && res_body_preview.is_some() && res_body_raw_len < expected {
+            if expected > 0
+                && res_body_preview.is_some()
+                && res_body_raw_len < expected
+                && !entry.request.method.eq_ignore_ascii_case("HEAD")
+                && !matches!(entry.response.status, 204 | 304)
+                && !res_headers.iter().any(|header| {
+                    header.name.eq_ignore_ascii_case("content-encoding")
+                        && !header.value.eq_ignore_ascii_case("identity")
+                })
+            {
                 Some(PayloadFault::Truncated {
                     expected,
                     actual: res_body_raw_len,
@@ -296,8 +386,8 @@ pub(crate) fn parse_har_entries(
             } else {
                 entry.request.http_version
             },
-            status: entry.response.status,
-            status_text: entry.response.status_text,
+            status,
+            status_text,
             req_headers,
             res_headers,
             req_body_preview,
@@ -316,22 +406,20 @@ pub(crate) fn parse_har_entries(
         });
     }
 
-    Capture {
+    Ok(Capture {
         format,
         flows,
         dns_records: Vec::new(),
         tls_handshakes: Vec::new(),
         vault: vault.summary(),
-    }
+    })
 }
 
 fn detect_ws_frame_error(scrubbed: &str) -> Option<String> {
     if let Ok(val) = serde_json::from_str::<serde_json::Value>(scrubbed) {
         if let Some(obj) = val.as_object() {
-            if let Some(err) = obj.get("error") {
-                if !err.is_null() && err.as_str().map(|s| !s.is_empty()).unwrap_or(true) {
-                    return Some(truncate_preview(err.to_string(), 120));
-                }
+            if crate::model::json_has_error(&val) {
+                return Some(truncate_preview(scrubbed.to_string(), 120));
             }
             if let Some(t) = obj.get("type").and_then(|v| v.as_str()) {
                 let tl = t.to_ascii_lowercase();
@@ -359,6 +447,35 @@ fn clamp_timing(v: Option<f64>) -> f64 {
     }
 }
 
+pub(super) fn response_preview(body: String) -> String {
+    use serde_json::Value;
+    if body.len() > 1024 {
+        if let Ok(mut value) = serde_json::from_str::<Value>(&body) {
+            if crate::model::json_has_error(&value) {
+                let mut sample = serde_json::Map::new();
+                for key in ["code", "success", "ok", "error", "errors", "message"] {
+                    if let Some(field) = value.get_mut(key) {
+                        if let Some(items) = field.as_array_mut() {
+                            items.truncate(1);
+                        }
+                        let text = field.to_string();
+                        let preview = if text.len() <= 180 {
+                            field.take()
+                        } else if key == "errors" {
+                            serde_json::json!([truncate_preview(field[0].to_string(), 160)])
+                        } else {
+                            Value::String(truncate_preview(text, 120))
+                        };
+                        sample.insert(key.to_string(), preview);
+                    }
+                }
+                return Value::Object(sample).to_string();
+            }
+        }
+    }
+    truncate_preview(body, 1024)
+}
+
 fn truncate_preview(s: String, max_len: usize) -> String {
     if s.len() <= max_len {
         s
@@ -372,20 +489,22 @@ fn truncate_preview(s: String, max_len: usize) -> String {
 }
 
 pub fn split_url(url: &str) -> (String, String, String, Option<String>) {
+    let url = url.split('#').next().unwrap_or_default();
+    let (url, query) = match url.split_once('?') {
+        Some((base, query)) => (base, Some(query.to_string())),
+        None => (url, None),
+    };
     let (scheme, rest) = if let Some((s, r)) = url.split_once("://") {
         (s.to_string(), r)
     } else {
         ("http".to_string(), url)
     };
-    let (host_port, path_query) = match rest.find('/') {
+    let (host_port, path) = match rest.find('/') {
         Some(pos) => (&rest[..pos], &rest[pos..]),
         None => (rest, "/"),
     };
-    let (path, query) = match path_query.split_once('?') {
-        Some((p, q)) => (p.to_string(), Some(q.to_string())),
-        None => (path_query.to_string(), None),
-    };
-    (scheme, host_port.to_string(), path, query)
+    let host = host_port.rsplit('@').next().unwrap_or_default();
+    (scheme, host.to_string(), path.to_string(), query)
 }
 
 /// Minimal zero-dependency RFC3339 / ISO8601 UTC timestamp parser returning `(unix_sec, subsec_ms)`.

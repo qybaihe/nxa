@@ -2,9 +2,13 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum NxaError {
-    #[error("unsupported or unrecognized capture format")]
+    #[error(
+        "unsupported capture format; use HAR, Playwright trace.zip, HTTP JSONL, PCAP or PCAPNG"
+    )]
     UnsupportedFormat,
-    #[error("failed to parse HAR JSON: {0}")]
+    #[error("empty capture: no usable records; record a request and export the capture again")]
+    EmptyCapture,
+    #[error("invalid capture: {0}")]
     HarParse(String),
     #[error("failed to parse PCAP/PCAPNG: {0}")]
     PcapParse(String),

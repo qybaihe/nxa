@@ -7,51 +7,145 @@ use nxa_core::{
 use std::io::Write;
 
 fn make_zip(filename: &str, data: &[u8]) -> Vec<u8> {
-    let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
-    enc.write_all(data).unwrap();
-    let comp = enc.finish().unwrap();
-    let name = filename.as_bytes();
-    let mut z = Vec::new();
-    z.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04]);
-    z.extend_from_slice(&20u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&8u16.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(&(comp.len() as u32).to_le_bytes());
-    z.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    z.extend_from_slice(&(name.len() as u16).to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(name);
-    z.extend_from_slice(&comp);
-    let cd_off = z.len() as u32;
-    z.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
-    z.extend_from_slice(&20u16.to_le_bytes());
-    z.extend_from_slice(&20u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&8u16.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(&(comp.len() as u32).to_le_bytes());
-    z.extend_from_slice(&(data.len() as u32).to_le_bytes());
-    z.extend_from_slice(&(name.len() as u16).to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(&0u32.to_le_bytes());
-    z.extend_from_slice(name);
-    let cd_size = (z.len() as u32) - cd_off;
-    z.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z.extend_from_slice(&1u16.to_le_bytes());
-    z.extend_from_slice(&1u16.to_le_bytes());
-    z.extend_from_slice(&cd_size.to_le_bytes());
-    z.extend_from_slice(&cd_off.to_le_bytes());
-    z.extend_from_slice(&0u16.to_le_bytes());
-    z
+    make_archive(&[(filename, data)])
+}
+
+fn make_archive(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut archive = Vec::new();
+    let mut directory = Vec::new();
+    for (filename, data) in files {
+        let offset = archive.len() as u32;
+        let name = filename.as_bytes();
+        let mut enc = DeflateEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(data).unwrap();
+        let compressed = enc.finish().unwrap();
+        let mut header = Vec::new();
+        header.extend_from_slice(&20u16.to_le_bytes());
+        header.extend_from_slice(&0u16.to_le_bytes());
+        header.extend_from_slice(&8u16.to_le_bytes());
+        header.extend_from_slice(&0u64.to_le_bytes());
+        header.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        header.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        header.extend_from_slice(&(name.len() as u16).to_le_bytes());
+        header.extend_from_slice(&0u16.to_le_bytes());
+        archive.extend_from_slice(b"PK\x03\x04");
+        archive.extend_from_slice(&header);
+        archive.extend_from_slice(name);
+        archive.extend_from_slice(&compressed);
+        directory.extend_from_slice(b"PK\x01\x02");
+        directory.extend_from_slice(&20u16.to_le_bytes());
+        directory.extend_from_slice(&header);
+        directory.extend_from_slice(&[0; 10]);
+        directory.extend_from_slice(&offset.to_le_bytes());
+        directory.extend_from_slice(name);
+    }
+    let offset = archive.len() as u32;
+    let count = files.len() as u16;
+    archive.extend_from_slice(&directory);
+    archive.extend_from_slice(b"PK\x05\x06");
+    archive.extend_from_slice(&0u32.to_le_bytes());
+    archive.extend_from_slice(&count.to_le_bytes());
+    archive.extend_from_slice(&count.to_le_bytes());
+    archive.extend_from_slice(&(directory.len() as u32).to_le_bytes());
+    archive.extend_from_slice(&offset.to_le_bytes());
+    archive.extend_from_slice(&0u16.to_le_bytes());
+    archive
+}
+
+#[test]
+fn triage_external_playwright_response_is_scrubbed_before_diagnosis() {
+    let network = br#"{"type":"resource-snapshot","snapshot":{"request":{"method":"POST","url":"https://app.test/graphql"},"response":{"status":200,"content":{"mimeType":"application/json","_sha1":"abc.json"}}}}"#;
+    let payload =
+        br#"{"errors":[{"extensions":{"code":"TENANT_MISMATCH"}}],"token":"FAKE_RESOURCE_MARKER"}"#;
+    let zip = make_archive(&[
+        ("0-trace.network", network),
+        ("resources/abc.json", payload),
+        ("resources/unused.json", b"FAKE_UNUSED_MARKER"),
+    ]);
+    let cap = parse_capture(&zip).unwrap();
+    let report = critique(&cap, CritiqueFocus::All);
+    assert_eq!(report.failed_flows, 1);
+    assert!(format_critique(&report).contains("TENANT_MISMATCH"));
+    assert!(!serde_json::to_string(&cap).unwrap().contains("MARKER"));
+    assert!(parse_capture(&make_zip("trace.network", network)).is_err());
+}
+
+#[test]
+fn triage_playwright_keeps_aborted_requests_and_distinct_post_operations() {
+    let network = br#"{"snapshot":{"request":{"method":"GET","url":"https://local.test/cancelled"},"response":{"status":-1,"_failureText":"net::ERR_EMPTY_RESPONSE"}}}
+{"snapshot":{"request":{"method":"POST","url":"https://local.test/graphql","postData":{"_sha1":"first.json","text":"","mimeType":"application/json"}},"response":{"status":503}}}
+{"snapshot":{"request":{"method":"POST","url":"https://local.test/graphql","postData":{"_sha1":"second.json","text":"","mimeType":"application/json"}},"response":{"status":200}}}"#;
+    let zip = make_archive(&[
+        ("trace.network", network),
+        (
+            "resources/first.json",
+            br#"{"operationName":"Checkout","apiKey":"FAKE_BODY_MARKER"}"#,
+        ),
+        (
+            "resources/second.json",
+            br#"{"operationName":"FetchSettings"}"#,
+        ),
+    ]);
+    let cap = parse_capture(&zip).unwrap();
+    assert_eq!(cap.flows.len(), 3);
+    assert_eq!(cap.flows[0].status, 0);
+    assert_eq!(cap.flows[0].status_text, "net::ERR_EMPTY_RESPONSE");
+    let report = critique(&cap, CritiqueFocus::All);
+    assert_eq!(report.failed_flows, 2);
+    assert!(!format_critique(&report).contains("later success"));
+    let serialized = serde_json::to_string(&cap).unwrap();
+    assert!(serialized.contains("Checkout") && !serialized.contains("MARKER"));
+}
+
+#[test]
+fn triage_rejects_empty_malformed_and_partial_networks() {
+    for data in ["", "not json", "{}", "{\"snapshot\":{}}", "{\"request\":{\"method\":\"GET\",\"url\":\"https://local.test/\"},\"response\":{\"status\":200}}\ninvalid"] {
+        assert!(parse_capture(&make_zip("trace.network", data.as_bytes())).is_err());
+    }
+}
+
+#[test]
+fn triage_base64_and_large_json_keep_fault_evidence() {
+    use base64::Engine;
+    for encoding in ["", "base64"] {
+        let body =
+            serde_json::json!({"data":"a".repeat(2000),"success":false,"code":"PAYMENT_REFUSED"})
+                .to_string();
+        let text = if encoding.is_empty() {
+            body
+        } else {
+            base64::engine::general_purpose::STANDARD.encode(body)
+        };
+        let har = serde_json::json!({"log":{"entries":[{
+            "request":{"url":"https://app.test/pay","method":"POST"},
+            "response":{"status":200,"content":{"encoding":encoding,"text":text,"mimeType":"application/json"}}
+        }]}});
+        let cap = parse_capture(har.to_string().as_bytes()).unwrap();
+        assert!(cap.flows[0].is_failed());
+        assert!(format_critique(&critique(&cap, CritiqueFocus::All)).contains("PAYMENT_REFUSED"));
+    }
+}
+
+#[test]
+fn triage_omitted_json_body_is_unknown_not_an_http_failure() {
+    let har = br#"{"log":{"entries":[{"request":{"method":"GET","url":"https://app.test/total"},"response":{"status":200,"headers":[{"name":"Content-Type","value":"application/json"}],"content":{"mimeType":"application/json","size":45}}}]}}"#;
+    let cap = parse_capture(har).unwrap();
+    let report = critique(&cap, CritiqueFocus::All);
+    assert_eq!(report.failed_flows, 0);
+    assert!(report.anomalies.is_empty());
+    assert!(!report.is_clean());
+    assert!(format_critique(&report).contains("export a HAR with response bodies"));
+}
+
+#[test]
+fn triage_expected_success_flags_are_clean() {
+    for error in ["false", "null", "0", "{}", "[]", "\"\""] {
+        let record = format!(
+            r#"{{"url":"https://app.test","status":200,"res_body":{{"error":{error},"errors":[],"success":true}}}}"#
+        );
+        let cap = parse_capture(record.as_bytes()).unwrap();
+        assert!(!cap.flows[0].is_failed());
+    }
 }
 
 #[test]

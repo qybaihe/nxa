@@ -2,53 +2,75 @@
 
 [English](../../README.md) · **简体中文** · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Türkçe](README_tr.md) · [Русский](README_ru.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Українська](README_uk.md) · [Polski](README_pl.md) · [Português (Brasil)](README_pt-BR.md) · [العربية](README_ar.md) · [فارسی](README_fa.md) · [Bahasa Indonesia](README_id.md) · [Italiano](README_it.md) · [Ελληνικά](README_el.md) · [മലയാളം](README_ml.md) · [Roman Urdu](README_ur-Latn.md) · [Română](README_ro.md)
 
-<br />
-
-<img src="../assets/logo.png" alt="NXA Logo" width="88" />
+<img src="../assets/logo.svg" alt="NXA" width="88" />
 
 # NXA: Network X-ray Anything
 
-### **捕获 → 脱敏 → 诊断。终结抓包上下文洪泛。**
+在本地分析 HAR、Playwright Trace 和网络抓包，从响应正文定位 API 异常。
 
-仅 753 KB 的纯 Rust、零 C 依赖无头网络取证与 API 根因分析引擎，专为 AI 编程 Agent 打造。支持 .har / .har.gz / .pcap / .pcapng / .jsonl，内置 12 个确定性因果检测器与零泄露凭据保险库（0 明文泄露），在 28/28 基准测试中将 698,339 原始 Token 压缩至 2,575 Token（99.63% 压缩率）。
+[![Release v1.2.0](../assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Engine: Pure Rust](../assets/badge-engine.svg)](#分析自己的抓包) [![Agents: MCP](../assets/badge-agents.svg)](#agent-与-mcp-一键配置) [![License: MIT](../assets/badge-license.svg)](../../LICENSE)
 
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+**[官方网站](https://qybaihe.github.io/nxa/) · [在线试用](https://qybaihe.github.io/nxa/#playground)**
 
-**[🌐 官方网站与在线 WASM 演练场](https://qybaihe.github.io/nxa/)**
+[快速开始](#快速开始) · [证据与局限](#证据与局限) · [常见异常](#常见异常) · [20 项基准](#20-目标基准测试结果) · [Agent 与 MCP](#agent-与-mcp-一键配置)
 
-<img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
-
-<br />
-<img src="../assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study (v1.2.0): 0 vs 7 secrets leaked, -19.4% tool calls" width="900" />
-
-> **v1.2.0:** `nxa hook` (`PreToolUse` shield), Playwright `trace.zip` + HAR `_webSocketMessages`, `nxa skills`, `nxa inspect @fN`, and [Empirical Blind-Agent A/B Study](../evals/empirical-agent-study.md).
+<a name="side-by-side-showcase"></a>
+<img src="../assets/nxa-vs-raw-showcase.svg" alt="两次 POST /graphql 均返回 HTTP 200。@f1 有购物车数据，NXA 在 @f2 的 GraphQL 正文中识别到 TENANT_MISMATCH。" width="860" />
 
 </div>
 
----
-
 ## 快速开始
 
+[安装 nxa](#安装) 并加入 `PATH` 后，在**仓库根目录**分析这份[结账示例 HAR](../checkout.har)：
+
 ```sh
-# Install NXA v1.2.0 (753 KB pure-Rust binary)
-curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
-
-# 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
-nxa critique trace.har.gz
-
-# Nxa-Pipe aggregation & secret-safe curl reproduction
-nxa query 'flows | group_by(route)' trace.har
-nxa curl 3 trace.har
-
-# Export 100% zero-leak sanitized .har for GitHub Issues / PRs
-nxa sanitize trace.har --out clean.har
-
-# Configure MCP for Claude Code / Cursor / Codex / Windsurf / VS Code
-nxa setup --client claude
-claude plugin marketplace add qybaihe/nxa
+nxa docs/checkout.har --no-src
+nxa inspect @f2 docs/checkout.har
 ```
 
-## 12 大因果根因检测器
+两次 `POST /graphql` 都返回 `200 OK`。第一条命令把第二个请求 **`@f2`** 标为 `SILENT_HTTP200_FAULT`。第二条命令显示响应正文，`errors[0].extensions.code` 的值是 `TENANT_MISMATCH`。两条命令成功完成时均返回退出码 `0`，报告发现异常时也是如此。
+
+**下一步：** 对照接口约定，确认拒绝是否符合预期，再看客户端如何处理 `errors`。响应本身无法解释租户为何不匹配。
+
+### 安装
+
+从 [Releases](https://github.com/qybaihe/nxa/releases) 下载适合当前平台的压缩包，把解压得到的 `nxa` 放入 `PATH` 中的目录。也可以用稳定版 Rust 和 Cargo 在仓库根目录安装：
+
+```sh
+cargo install --locked --path crates/nxa-cli
+```
+
+### 分析自己的抓包
+
+NXA（Network X-ray Anything）在本地分析 HAR、HAR.GZ、Playwright `trace.zip`、JSONL、PCAP 和 PCAPNG。把 `docs/checkout.har` 换成你的文件路径，再用 `nxa inspect` 查看**本次报告**给出的 `@f…` 请求编号。
+
+示例用 `--no-src` 跳过源码搜索。去掉它后，NXA 会尝试在关联项目中查找匹配的代码行。要比较两次抓包，可把正常和异常的文件依次传给 `nxa diff`。比较成功时返回退出码 `0`，发现差异时也是如此。
+
+### 为什么只看状态码不够？
+
+用同一份示例对比下面两条查询。第一条只找状态码大于等于 400 的请求，结果为空。第二条还检查响应正文，能找到 `@f2`。
+
+```sh
+nxa query 'flows | status(>=400)' docs/checkout.har
+nxa query 'flows | failed' docs/checkout.har
+```
+
+## 证据与局限
+
+- **报告只反映已捕获的数据。** 示例 HAR 由一次成功的购物车查询和 [Playwright 基准样例](../../crates/nxa-cli/examples/bench_suite.rs)中的报错响应合成。符合预期的拒绝也可能触发提示，正文缺失或截断时则可能漏报。匹配到的代码行只是候选调用点，不能据此断定根因或修复方法。
+- **何时用原生工具：** 用浏览器开发者工具看实时请求和完整响应，用 Playwright Trace Viewer 还原操作和截图，用 Wireshark 逐包分析。NXA 无法从加密的 HTTPS 流量中直接读出正文；要检查 GraphQL 错误，请导出包含响应内容的 HAR。
+- **分享前请复核。** NXA 在本地分析并遮盖能识别的凭据。把报告或脱敏文件交给他人或 AI 前，请检查自由文本等字段里是否仍有敏感信息。
+- **结果有适用范围。** [基准测试](../../crates/nxa-cli/examples/bench_suite.rs) 使用合成样本，[编程助手对照实验](../evals/empirical-agent-study.md) 使用特定任务。它们不能保证其他流量下的检出率、耗时或脱敏效果。
+
+### 历史对照实验（v1.2.0）
+
+六个代码修复任务各由一名对照组助手和一名试用 NXA 的助手完成。[实验方法与逐项结果](../evals/empirical-agent-study.md)。
+
+<p align="center">
+  <img src="../assets/agent-ab-eval.svg" alt="v1.2.0 对照实验：工具调用 43 对 39；助手暴露合成线路凭据的任务数 4 对 0；两组六项任务均通过。" width="860" />
+</p>
+
+## 常见异常
 
 1. `AUTH_REFRESH_RACE` — Stale/expired JWT race vs concurrent `/refresh`
 2. `REDIRECT_AUTH_STRIP` — Cross-origin `301/302/307/308` stripping `Authorization`
@@ -65,11 +87,13 @@ claude plugin marketplace add qybaihe/nxa
 
 ## 20 目标基准测试结果
 
+下表为 v1.2.0 的历史测量数据。
+
 | Metric | Measured Result (`v1.2.0`) |
 | --- | --- |
 | Deterministic Recall | **20 / 20 (100%)** |
 | Token Compression | **698,339 → 2,575 tokens (`99.63%` reduction)** |
-| Raw Secrets Leaked | **`0` plaintext survivors** |
+| 合成凭据检查 | 在这 20 个场景的输出中，未发现基准测试检查的合成凭据原值 |
 | Release Binary Size | **`753 KB` stripped pure Rust** |
 
 ## Agent 与 MCP 一键配置
@@ -96,31 +120,35 @@ claude plugin marketplace add qybaihe/nxa
 | **Engine Stack** | **Pure Rust (`0` C deps)** | Node.js + `tshark` | Python + `tshark` | Python + `mitmproxy` | Manual CLI |
 | **Install Size** | **`753 KB` static binary** | ~420 MB | ~450 MB | ~115 MB | ~400 MB |
 | **Formats** | **HAR, HAR.GZ, PCAP, PCAPNG, JSONL** | PCAP / PCAPNG | PCAP / PCAPNG | Live MITM only | Single format |
-| **Secret Protection** | **Zero-Leak Vault (`0` leaks)** | None | None | Manual | Leaks raw secrets |
-| **Root-Cause Engine** | **12 Detectors (`< 1 ms`)** | None | None | None | None |
+| **凭据保护** | **遮盖能识别的凭据** | None | None | Manual | 可能含有凭据 |
+| **异常检测** | [按规则识别异常](#常见异常) | None | None | None | 人工检查 |
 | **Good-vs-Bad `diff`** | **Path-normalized + Vault IDs** | No | No | No | Manual |
 | **LLM SSE Faults** | **Yes (`SSE_STREAM_MID_FLIGHT`)** | No | No | Partial | No |
 | **Waterfall SVG** | **Zero-dep `< 50 KB` SVG** | No | No | No | No |
 | **Browser WASM** | **Yes (`wasm32`)** | No | No | No | No |
 
-## 零泄露语义保险库（转换前 → 转换后）
+## 凭据脱敏前后对照
 
 <div align="center">
-<img src="../assets/vault-transformation.svg" alt="Zero-Leak Semantic Vault Transformation" width="1000" />
+<img src="../assets/vault-transformation.svg" alt="NXA 用占位符替换已识别凭据的示例" width="1000" />
 </div>
 
-| Credential Class | Raw Secret (Blocked Locally) | NXA Vault Token | Retained AI Signal |
+| 凭据类型 | 输入字段示意 | NXA 脱敏标记 | 可用的排查线索 |
 | --- | --- | --- | --- |
-| **Expired JWT** | `Authorization: Bearer eyJhbGci...` | `<JWT#1 sub:19f8 exp:EXPIRED(-14s)>` | Proves `AUTH_REFRESH_RACE` without raw JWT |
-| **Refreshed JWT** | `{"access_token":"eyJhbGci..."}` | `<JWT#2 sub:19f8 exp:VALID(+48m)>` | Links stale vs fresh token via `sub:19f8` |
-| **Multi-Key Cookie** | `Cookie: session_id=sess_live_...` | `<COOKIE:session_id#1>` | Preserves cookie names for `SameSite`/`Secure` |
-| **API Key** | `X-Api-Key: sk_live_99a8b7c6...` | `<SECRET:API_KEY#1>` | Detects key reuse & `302` header stripping |
-| **`nxa curl`** | Raw browser Copy-as-cURL | `curl ... -H "Authorization: Bearer $TOKEN"` | Safe-to-paste reproduction (`0` leaks) |
+| **Expired JWT** | `Authorization: Bearer [expired JWT]` | `<JWT#1 sub:19f8 exp:EXPIRED(-14s)>` | 用主体哈希和过期时间差辅助排查 `AUTH_REFRESH_RACE` |
+| **Refreshed JWT** | `{"access_token":"[refreshed JWT]"}` | `<JWT#2 sub:19f8 exp:VALID(+48m)>` | Links stale vs fresh token via `sub:19f8` |
+| **Multi-Key Cookie** | `Cookie: session_id=[value]` | `<COOKIE:session_id#1>` | Preserves cookie names for `SameSite`/`Secure` |
+| **API Key** | `X-Api-Key: [value]` | `<SECRET:API_KEY#1>` | Detects key reuse & `302` header stripping |
+| **`nxa curl`** | 浏览器复制的原始 cURL 命令 | 环境变量占位符 | 分享前仍需检查生成的命令 |
 
-## 12 大根因检测器总览
+## 异常检测总览
 
 <div align="center">
 <img src="../assets/detectors-12-grid.svg" alt="15 Deterministic Root-Cause Detectors" width="1000" />
 </div>
+
+## 其他语言
+
+[English](../../README.md) · **简体中文** · [繁體中文](README_zh-TW.md) · [日本語](README_ja.md) · [한국어](README_ko.md) · [Türkçe](README_tr.md) · [Русский](README_ru.md) · [Tiếng Việt](README_vi.md) · [ไทย](README_th.md) · [Deutsch](README_de.md) · [Español](README_es.md) · [Français](README_fr.md) · [Українська](README_uk.md) · [Polski](README_pl.md) · [Português (Brasil)](README_pt-BR.md) · [العربية](README_ar.md) · [فارسی](README_fa.md) · [Bahasa Indonesia](README_id.md) · [Italiano](README_it.md) · [Ελληνικά](README_el.md) · [മലയാളം](README_ml.md) · [Roman Urdu](README_ur-Latn.md) · [Română](README_ro.md)
 
 Full English documentation: [README.md](../../README.md) · License: [MIT](../../LICENSE)

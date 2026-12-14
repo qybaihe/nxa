@@ -13,6 +13,169 @@ fn make_jwt(sub: &str, exp: i64) -> String {
 }
 
 #[test]
+fn triage_distinguishes_retry_from_stale_token_race() {
+    let capture = parse_capture(br#"{"method":"GET","url":"https://local.test/orders","status":401,"started_ms":0,"duration_ms":8}
+{"method":"POST","url":"https://local.test/auth/refresh","status":200,"started_ms":12,"duration_ms":20,"res_body":{"access_token":"FAKE_REFRESH_MARKER"}}
+{"method":"GET","url":"https://local.test/orders","status":200,"started_ms":34}"#).unwrap();
+    let report = critique(&capture, CritiqueFocus::All);
+    assert!(report.anomalies.is_empty());
+    assert_eq!(report.failed_flows, 1);
+    let text = format_critique(&report);
+    assert!(text.contains("401") && text.contains("@f3") && !text.contains("clean"));
+    let good = parse_capture(br#"{"method":"GET","url":"https://local.test/orders","status":200}"#)
+        .unwrap();
+    assert!(diff_captures(&good, &capture).regressions.is_empty());
+}
+
+#[test]
+fn triage_diff_compares_repeated_endpoints_and_application_errors() {
+    let first = r#"{"url":"https://local.test/api/1","status":200}"#;
+    let expected = r#"{"url":"https://local.test/api/2","status":404}"#;
+    let failure = r#"{"url":"https://local.test/api/1","status":200,"res_body":{"success":false,"code":"TENANT_MISMATCH"}}"#;
+    let good = parse_capture(format!("{first}\n{expected}").as_bytes()).unwrap();
+    assert!(diff_captures(&good, &good).regressions.is_empty());
+    let changed = parse_capture(format!("{expected}\n{failure}").as_bytes()).unwrap();
+    let diff = diff_captures(&good, &changed);
+    assert_eq!(diff.regressions.len(), 1);
+    let text = format_diff(&diff);
+    assert!(
+        text.contains("200 -> 200") && text.contains("@f2") && text.contains("TENANT_MISMATCH")
+    );
+    let extra = parse_capture(format!("{first}\n{expected}\n{failure}").as_bytes()).unwrap();
+    assert!(format_diff(&diff_captures(&good, &extra)).contains("@f3"));
+}
+
+#[test]
+fn triage_network_findings_are_not_test_verdicts() {
+    let expected = parse_capture(br#"{"url":"https://local.test/standby","status":200,"res_body":{"success":false,"error":{"code":"FULL","message":"Waitlist full"}}}"#).unwrap();
+    let text = format_critique(&critique(&expected, CritiqueFocus::All));
+    assert!(text.contains("FULL") && text.contains("expected"));
+    assert!(!text.contains("[HIGH]") && !text.contains("Fix:"));
+    let clean = parse_capture(
+        br#"{"url":"https://local.test/total","status":200,"res_body":{"totalCents":1234}}"#,
+    )
+    .unwrap();
+    assert!(format_critique(&critique(&clean, CritiqueFocus::All)).contains("not a test verdict"));
+}
+
+#[test]
+fn triage_repeated_post_diff_compares_types_without_values() {
+    let common = r#"{"method":"POST","url":"https://local.test/quote","status":200,"req_body":{"postalCode":12345}}"#;
+    let before = r#"{"method":"POST","url":"https://local.test/quote","status":200,"req_body":{"postalCode":"05678","amount":89999,"api_key":"FAKE_KEY_MARKER"}}"#;
+    let after = r#"{"method":"POST","url":"https://local.test/quote","status":422,"req_body":{"postalCode":5678,"amount":80000,"api_key":"FAKE_SECOND_MARKER"}}"#;
+    let good = parse_capture(format!("{common}\n{before}").as_bytes()).unwrap();
+    let bad = parse_capture(format!("{common}\n{after}").as_bytes()).unwrap();
+    let diff = diff_captures(&good, &bad);
+    assert_eq!(diff.regressions.len(), 1);
+    assert_eq!(diff.regressions[0].good_flow_id, Some(2));
+    for result in [format_diff(&diff), serde_json::to_string(&diff).unwrap()] {
+        assert!(result.contains("postalCode: string -> number"));
+        assert!(
+            !result.contains("5678") && !result.contains("MARKER") && !result.contains("amount")
+        );
+    }
+}
+
+#[test]
+fn triage_suggests_rejected_submission_before_missing_optional_read() {
+    let capture = parse_capture(
+        br#"{"method":"GET","url":"https://local.test/offers","status":404}
+{"method":"POST","url":"https://local.test/quote","status":422}"#,
+    )
+    .unwrap();
+    let report = critique(&capture, CritiqueFocus::All);
+    assert!(report.anomalies.is_empty());
+    let text = format_critique(&report);
+    assert!(text.contains("404") && text.contains("422") && text.contains("inspect @f2"));
+}
+
+#[test]
+fn triage_prioritizes_unexplained_api_failures_over_static_assets() {
+    let capture = parse_capture(
+        br#"{"method":"GET","url":"https://local.test/favicon.ico","status":404}
+{"method":"GET","url":"https://local.test/orders","status":500}"#,
+    )
+    .unwrap();
+    let report = critique(&capture, CritiqueFocus::All);
+    assert_eq!(report.failed_flows, 2);
+    assert!(report.anomalies.is_empty());
+    let text = format_critique(&report);
+    assert!(text.contains("inspect @f2") && text.contains("500"));
+    let clean =
+        parse_capture(br#"{"method":"GET","url":"https://local.test/orders","status":200}"#)
+            .unwrap();
+    assert_eq!(diff_captures(&clean, &capture).regressions.len(), 1);
+}
+
+#[test]
+fn triage_concurrent_requests_are_not_retries() {
+    let capture = parse_capture(br#"{"method":"GET","url":"https://local.test/orders/1","status":429,"res_headers":{"Retry-After":"3"},"duration_ms":60}
+{"method":"GET","url":"https://local.test/orders/2","status":200,"started_ms":20}"#).unwrap();
+    let report = critique(&capture, CritiqueFocus::All);
+    assert!(report.anomalies.is_empty());
+    let same_url = parse_capture(
+        br#"{"url":"https://local.test/pay","status":503,"duration_ms":60}
+{"url":"https://local.test/pay","status":200,"started_ms":20}"#,
+    )
+    .unwrap();
+    assert!(!format_critique(&critique(&same_url, CritiqueFocus::All)).contains("later success"));
+}
+
+#[test]
+fn triage_diff_only_compares_the_same_named_operation() {
+    let profile = r#"{"url":"https://local.test/graphql","status":200,"req_body":{"operationName":"Profile"}}"#;
+    let checkout = r#"{"url":"https://local.test/graphql","status":503,"req_body":{"operationName":"Checkout"},"res_body":{"code":"UPSTREAM_DOWN"}}"#;
+    let good = parse_capture(profile.as_bytes()).unwrap();
+    let bad = parse_capture(format!("{checkout}\n{profile}").as_bytes()).unwrap();
+    let report = diff_captures(&good, &bad);
+    assert_eq!(report.regressions.len(), 1);
+    assert_eq!(report.regressions[0].good_status, None);
+    assert!(format_diff(&report).contains("UPSTREAM_DOWN"));
+}
+
+#[test]
+fn triage_lost_retry_success_is_a_regression() {
+    let initial = r#"{"url":"https://local.test/profile","status":401}"#;
+    let success = r#"{"url":"https://local.test/profile","status":200}"#;
+    let baseline = parse_capture(format!("{initial}\n{success}").as_bytes()).unwrap();
+    let failed = parse_capture(initial.as_bytes()).unwrap();
+    assert!(format_diff(&diff_captures(&baseline, &failed)).contains("200 -> 401"));
+    assert!(diff_captures(&baseline, &baseline).regressions.is_empty());
+}
+
+#[test]
+fn triage_parallel_loads_and_slow_static_assets_do_not_blame_the_api() {
+    let mut requests = vec![
+        r#"{"method":"GET","url":"https://local.test/app.js","duration_ms":1200,"status":200}"#
+            .to_string(),
+    ];
+    requests.extend((1..=8).map(|id| format!(r#"{{"method":"GET","url":"https://local.test/api/items/{id}","started_ms":5,"duration_ms":30,"status":200}}"#)));
+    requests
+        .push(r#"{"method":"POST","url":"https://local.test/checkout","status":500}"#.to_string());
+    let capture = parse_capture(requests.join("\n").as_bytes()).unwrap();
+    let report = critique(&capture, CritiqueFocus::All);
+    assert!(!report
+        .anomalies
+        .iter()
+        .any(|anomaly| anomaly.kind == AnomalyKind::NPlusOneWaterfall));
+    assert!(format_critique(&report).contains("inspect @f10"));
+}
+
+#[test]
+fn triage_unknown_records_never_default_to_a_healthy_flow() {
+    for invalid in [
+        r#"{"log":{"entries":[]}}"#,
+        r#"{"event":"unrelated"}"#,
+        r#"{"url":"https://local.test/","status":"oops"}"#,
+        r#"{"url":"https://local.test/","status":65736}"#,
+        r#"{"url":"https://local.test/","status":200}
+{}"#,
+    ] {
+        assert!(parse_capture(invalid.as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn clean_capture_produces_zero_noise_single_line() {
     let har = serde_json::to_vec(&json!({
         "log": {

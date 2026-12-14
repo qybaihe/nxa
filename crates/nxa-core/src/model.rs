@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -20,6 +21,32 @@ pub struct Capture {
 }
 
 impl Capture {
+    pub(crate) fn later_successes(&self) -> HashMap<usize, usize> {
+        let mut successes = HashMap::new();
+        let mut pairs = HashMap::new();
+        for flow in self.flows.iter().rev() {
+            let key = (
+                &flow.method,
+                &flow.scheme,
+                &flow.host,
+                &flow.path,
+                &flow.query,
+                &flow.req_body_preview,
+            );
+            if !flow.is_failed() {
+                if (200..300).contains(&flow.status) && !flow.missing_response_body() {
+                    successes.insert(key, flow);
+                }
+            } else if let Some(next) = successes.get(&key) {
+                let elapsed = next.started_ms - flow.started_ms;
+                if (0.0..=30_000.0).contains(&elapsed) && elapsed + 1.0 >= flow.duration_ms {
+                    pairs.insert(flow.id, next.id);
+                }
+            }
+        }
+        pairs
+    }
+
     pub fn total_duration_ms(&self) -> f64 {
         let min_start = self
             .flows
@@ -129,6 +156,53 @@ pub struct Flow {
 }
 
 impl Flow {
+    pub(crate) fn missing_response_body(&self) -> bool {
+        self.status == 200
+            && self.res_bytes > 0
+            && self.res_body_preview.is_none()
+            && !self.method.eq_ignore_ascii_case("HEAD")
+            && !self.is_static_asset()
+            && self
+                .res_header("content-type")
+                .is_none_or(|mime| mime.to_ascii_lowercase().contains("json"))
+    }
+
+    pub(crate) fn operation_name(&self) -> Option<String> {
+        let body = self.req_body_preview.as_deref()?;
+        if !body.contains("\"operationName\"") {
+            return None;
+        }
+        let payload: serde_json::Value = serde_json::from_str(body).ok()?;
+        let name = payload.get("operationName")?.as_str()?;
+        (!name.is_empty()
+            && name.len() <= 80
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
+        .then(|| name.to_string())
+    }
+
+    pub(crate) fn is_static_asset(&self) -> bool {
+        self.method.eq_ignore_ascii_case("GET")
+            && self.path.rsplit_once('.').is_some_and(|(_, extension)| {
+                matches!(
+                    extension.to_ascii_lowercase().as_str(),
+                    "ico"
+                        | "png"
+                        | "jpg"
+                        | "jpeg"
+                        | "gif"
+                        | "webp"
+                        | "svg"
+                        | "woff"
+                        | "woff2"
+                        | "css"
+                        | "js"
+                        | "map"
+                )
+            })
+    }
+
     pub fn url_display(&self) -> String {
         match &self.query {
             Some(q) if !q.is_empty() => {
@@ -169,30 +243,33 @@ impl Flow {
                 return true;
             }
         }
-        if self.status == 200 {
-            if let Some(ref body) = self.res_body_preview {
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
-                    if let Some(obj) = val.as_object() {
-                        if let Some(errors) = obj.get("errors").and_then(|v| v.as_array()) {
-                            if !errors.is_empty() {
-                                return true;
-                            }
-                        }
-                        if let Some(err) = obj.get("error") {
-                            if !err.is_null() && err.as_str().map(|s| !s.is_empty()).unwrap_or(true)
-                            {
-                                return true;
-                            }
-                        }
-                        if obj.get("success").and_then(|v| v.as_bool()) == Some(false) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-        false
+        self.status == 200
+            && self
+                .res_body_preview
+                .as_deref()
+                .and_then(|body| serde_json::from_str(body).ok())
+                .as_ref()
+                .is_some_and(json_has_error)
     }
+}
+
+pub(crate) fn json_has_error(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    value
+        .get("errors")
+        .and_then(Value::as_array)
+        .is_some_and(|errors| !errors.is_empty())
+        || value.get("error").is_some_and(|error| match error {
+            Value::Null => false,
+            Value::Bool(flag) => *flag,
+            Value::Number(number) => number.as_f64() != Some(0.0),
+            Value::String(message) => !message.trim().is_empty(),
+            Value::Array(entries) => !entries.is_empty(),
+            Value::Object(fields) => !fields.is_empty(),
+        })
+        || ["success", "ok"]
+            .iter()
+            .any(|key| value.get(key).and_then(Value::as_bool) == Some(false))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -374,12 +451,41 @@ pub struct Anomaly {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FailureObservation {
+    pub flow_id: usize,
+    pub method: String,
+    pub path: String,
+    pub status: u16,
+    pub static_asset: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub later_success: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub response: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CritiqueReport {
     pub total_flows: usize,
     pub failed_flows: usize,
     pub duration_ms: f64,
     pub anomalies: Vec<Anomaly>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observations: Vec<FailureObservation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_missing_body_id: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub filtered_out: bool,
     pub vault: VaultSummary,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code_pointers: Vec<CodePointer>,
+}
+
+impl CritiqueReport {
+    pub fn is_clean(&self) -> bool {
+        self.total_flows > 0
+            && self.failed_flows == 0
+            && self.anomalies.is_empty()
+            && !self.filtered_out
+            && self.first_missing_body_id.is_none()
+    }
 }

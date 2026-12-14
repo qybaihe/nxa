@@ -87,19 +87,21 @@ fn parse_source(s: &str) -> Result<Source> {
         "stats" => Ok(Source::Stats),
         _ => {
             if let Some(inner) = strip_call(s, "inspect") {
-                let id = parse_flow_id(inner, s)?;
+                let id = parse_flow_id(inner)?;
                 Ok(Source::Inspect(id))
             } else if let Some(inner) = strip_call(s, "curl") {
-                let id = parse_flow_id(inner, s)?;
+                let id = parse_flow_id(inner)?;
                 Ok(Source::Curl(id))
             } else {
-                Err(NxaError::InvalidQuery(format!("unknown source '{s}'")))
+                Err(NxaError::InvalidQuery(
+                    "unknown source; see nxa spec".into(),
+                ))
             }
         }
     }
 }
 
-fn parse_flow_id(inner: &str, full: &str) -> Result<usize> {
+fn parse_flow_id(inner: &str) -> Result<usize> {
     let t = inner.trim();
     let stripped = t
         .strip_prefix("@f")
@@ -108,11 +110,11 @@ fn parse_flow_id(inner: &str, full: &str) -> Result<usize> {
         .unwrap_or(t);
     stripped
         .parse::<usize>()
-        .map_err(|_| NxaError::InvalidQuery(format!("invalid flow id in '{full}'")))
+        .map_err(|_| NxaError::InvalidQuery("invalid flow id; try @f1".into()))
 }
 
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    if s.len() >= prefix.len() && s[..prefix.len()].eq_ignore_ascii_case(prefix) {
+    if s.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
         Some(&s[prefix.len()..])
     } else {
         None
@@ -142,9 +144,9 @@ fn parse_stage(raw: &str) -> Result<Stage> {
             "status" => Ok(Stage::GroupBy(GroupKey::Status)),
             "method" => Ok(Stage::GroupBy(GroupKey::Method)),
             "route" | "path" => Ok(Stage::GroupBy(GroupKey::Route)),
-            other => Err(NxaError::InvalidQuery(format!(
-                "unknown group_by key '{other}'"
-            ))),
+            _ => Err(NxaError::InvalidQuery(
+                "group_by expects host, status, method or route".into(),
+            )),
         };
     }
     if let Some(inner) = strip_call(s, "status") {
@@ -163,7 +165,7 @@ fn parse_stage(raw: &str) -> Result<Stage> {
         let code = num_str
             .trim()
             .parse::<u16>()
-            .map_err(|_| NxaError::InvalidQuery(format!("invalid status '{t}'")))?;
+            .map_err(|_| NxaError::InvalidQuery("invalid status; try status(>=400)".into()))?;
         return Ok(Stage::Status(op, code));
     }
     if let Some(inner) = strip_call(s, "method") {
@@ -184,16 +186,16 @@ fn parse_stage(raw: &str) -> Result<Stage> {
         } else {
             t.parse::<f64>()
         }
-        .map_err(|_| NxaError::InvalidQuery(format!("invalid duration in '{s}'")))?;
+        .map_err(|_| NxaError::InvalidQuery("invalid duration; try slow(200ms)".into()))?;
         return Ok(Stage::Slow(ms));
     }
     if let Some(inner) = strip_call(s, "sort") {
         return match inner.trim().to_ascii_lowercase().as_str() {
             "dur_desc" => Ok(Stage::Sort(SortKey::DurDesc)),
             "time_asc" => Ok(Stage::Sort(SortKey::TimeAsc)),
-            other => Err(NxaError::InvalidQuery(format!(
-                "unknown sort key '{other}'"
-            ))),
+            _ => Err(NxaError::InvalidQuery(
+                "sort expects dur_desc or time_asc".into(),
+            )),
         };
     }
     if let Some(inner) = strip_call(s, "limit")
@@ -203,14 +205,14 @@ fn parse_stage(raw: &str) -> Result<Stage> {
         let n = inner
             .trim()
             .parse::<usize>()
-            .map_err(|_| NxaError::InvalidQuery(format!("invalid limit in '{s}'")))?;
+            .map_err(|_| NxaError::InvalidQuery("limit expects a positive integer".into()))?;
         return Ok(Stage::Limit(n));
     }
     if let Some(inner) = strip_call(s, "tail") {
         let n = inner
             .trim()
             .parse::<usize>()
-            .map_err(|_| NxaError::InvalidQuery(format!("invalid tail in '{s}'")))?;
+            .map_err(|_| NxaError::InvalidQuery("tail expects a positive integer".into()))?;
         return Ok(Stage::Tail(n));
     }
     if let Some(inner) = strip_call(s, "grep")
@@ -236,12 +238,14 @@ fn parse_stage(raw: &str) -> Result<Stage> {
         } else if let Some(n) = r.strip_prefix('=') {
             (CmpOp::Eq, n)
         } else {
-            return Err(NxaError::InvalidQuery(format!("unknown stage '{s}'")));
+            return Err(NxaError::InvalidQuery(
+                "invalid comparison; try status >= 400".into(),
+            ));
         };
         let code = num_str
             .trim()
             .parse::<u16>()
-            .map_err(|_| NxaError::InvalidQuery(format!("invalid status '{r}'")))?;
+            .map_err(|_| NxaError::InvalidQuery("invalid status; try status >= 400".into()))?;
         return Ok(Stage::Status(op, code));
     }
     for (field, ctor) in [("method", 0u8), ("host", 1u8), ("path", 2u8)] {
@@ -257,7 +261,7 @@ fn parse_stage(raw: &str) -> Result<Stage> {
             }
         }
     }
-    Err(NxaError::InvalidQuery(format!("unknown stage '{s}'")))
+    Err(NxaError::InvalidQuery("unknown stage; see nxa spec".into()))
 }
 
 fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
@@ -265,10 +269,7 @@ fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
     if trimmed.len() < name.len() + 2 {
         return None;
     }
-    if !trimmed[..name.len()].eq_ignore_ascii_case(name) {
-        return None;
-    }
-    let rest = trimmed[name.len()..].trim();
+    let rest = strip_prefix_ci(trimmed, name)?.trim();
     if rest.starts_with('(') && rest.ends_with(')') {
         Some(&rest[1..rest.len() - 1])
     } else {
@@ -278,7 +279,9 @@ fn strip_call<'a>(s: &'a str, name: &str) -> Option<&'a str> {
 
 fn unquote(s: &str) -> String {
     let t = s.trim();
-    if (t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')) {
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
         t[1..t.len() - 1].to_string()
     } else {
         t.to_string()

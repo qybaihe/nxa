@@ -2,116 +2,51 @@
 
 **English** · [简体中文](docs/readme/README_zh.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md) · [Türkçe](docs/readme/README_tr.md) · [Русский](docs/readme/README_ru.md) · [Tiếng Việt](docs/readme/README_vi.md) · [ไทย](docs/readme/README_th.md) · [Deutsch](docs/readme/README_de.md) · [Español](docs/readme/README_es.md) · [Français](docs/readme/README_fr.md) · [Українська](docs/readme/README_uk.md) · [Polski](docs/readme/README_pl.md) · [Português (Brasil)](docs/readme/README_pt-BR.md) · [العربية](docs/readme/README_ar.md) · [فارسی](docs/readme/README_fa.md) · [Bahasa Indonesia](docs/readme/README_id.md) · [Italiano](docs/readme/README_it.md) · [Ελληνικά](docs/readme/README_el.md) · [മലയാളം](docs/readme/README_ml.md) · [Roman Urdu](docs/readme/README_ur-Latn.md) · [Română](docs/readme/README_ro.md)
 
-<br />
-
-<img src="docs/assets/logo.png" alt="NXA Logo" width="88" />
+<img src="docs/assets/logo.svg" alt="NXA" width="88" />
 
 # NXA: Network X-ray Anything
 
-### **Capture → Vault → Critique. Make Packet Flooding History.**
+Inspect HAR files, Playwright traces, and packet captures locally to find API errors in response bodies.
 
-A **`~800 KB` pure-Rust, zero-C-dependency** headless network forensics & API root-cause engine built natively for AI coding agents.<br />
-Ingests `.har`, `.har.gz`, `.pcap`, `.pcapng`, `.jsonl`, and **Playwright `trace.zip`**, runs **15 deterministic causal detectors**, redacts **100% of secrets (`0` plaintext survivors)** into semantic fingerprints, and compresses 772,649 raw tokens down to **3,315 tokens (`99.57%` reduction)** across **28/28** deterministic benchmarks.
+[![Release v1.2.0](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
 
-[![Release v1.2.0](https://img.shields.io/badge/Release-v1.2.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-~800_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](#benchmark-20-targets) [![Hooks + MCP + Skills](https://img.shields.io/badge/Hooks_%E2%9C%93_%C2%B7_MCP_%E2%9C%93_%C2%B7_Skills_%E2%9C%93-1d4ed8?style=for-the-badge)](#agent-setup) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](LICENSE)
+**[Official Website](https://qybaihe.github.io/nxa/) · [WASM Playground](https://qybaihe.github.io/nxa/#playground)**
 
-**[🌐 Official Website & Live WASM Playground](https://qybaihe.github.io/nxa/)**
+[Quick Start](#quick-start) · [How NXA Works](#how-nxa-works) · [Evidence & Limits](#evidence-and-limits) · [Protocol Coverage](#protocol-and-fault-coverage) · [20-Target Benchmark](#benchmark-20-targets) · [Nxa-Pipe](#nxa-pipe-reference) · [Agent Setup](#agent-setup) · [FAQ](#faq)
 
-[Quick Start](#quick-start) · [How NXA Works](#how-nxa-works) · [Side-by-Side Showcase](#side-by-side-showcase) · [Evidence & Limits](#evidence-and-limits) · [Protocol & Fault Coverage](#protocol-and-fault-coverage) · [20-Target Benchmark](#benchmark-20-targets) · [Nxa-Pipe Reference](#nxa-pipe-reference) · [Agent Setup](#agent-setup) · [FAQ](#faq)
+<a name="side-by-side-showcase"></a>
+<img src="docs/assets/nxa-vs-raw-showcase.svg" alt="Both POST /graphql requests returned HTTP 200. The first has cart data and NXA identifies TENANT_MISMATCH in the GraphQL response for @f2." width="860" />
 
 </div>
-
----
-
-> [!IMPORTANT]
-> **Zero-Leak & Local-Only Guarantee:** NXA runs 100% locally with zero telemetry and zero network egress. Every JWT, Bearer/Basic/Digest header, Cookie, API key, query secret, and sensitive JSON/form field is scrubbed inside `nxa-core` **before** any critique report, query result, diff, sanitized `.har`, `curl` export, or SVG is emitted (`0` raw secrets leaked across all 20 benchmark targets and 32+ red-team secret formats).
-
-## Empirical Results: Blind Subagent A/B Study (v1.2.0)
-
-<div align="center">
-<img src="docs/assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study: Control Without NXA vs Treatment With NXA" width="900" />
-
-*12 live blind subagents (6 Control vs 6 Treatment) across 6 realistic full-stack incidents (`.har`, `.har.gz`, `.pcapng`, Playwright `trace.zip`). Full methodology, Round-1 dogfooding bugfixes, and caveats in [docs/evals/empirical-agent-study.md](docs/evals/empirical-agent-study.md).*
-</div>
-
-- **Zero-Leak Security**: Control agents leaked **7 plaintext secrets** into LLM context across 4/6 incidents; `nxa` leaked **0 plaintext secrets** across 6/6 incidents.
-- **Lower Friction**: `nxa` reduced total tool calls by **19.4%** (`25` vs `31`) and capture bytes read by **26.6%** (`4,100 B` vs `5,583 B`) with zero ad-hoc Python/jq scripts.
-- **Automatic Context & Secret Shield (`nxa hook`)**: Wire `nxa setup --client claude --with-hooks` (or install via `.claude-plugin/` / `gemini-extension.json` / `npx skills add qybaihe/nxa`) so `PreToolUse` automatically blocks raw reads of `.har`/`.pcap`/`.pcapng`/`trace.zip` in `< 5 ms` and returns a Zero-Leak `nxa critique` summary.
-
----
-
-## Side-by-Side Showcase
-
-<div align="center">
-<img src="docs/assets/nxa-vs-raw-showcase.svg" alt="Side-by-side: Raw capture flood vs NXA deterministic X-ray autopsy" width="1200" />
-
-*Measured numbers from `cargo run --release -p nxa-cli --example bench_suite` (20 deterministic captures). See [Evidence and limits](#evidence-and-limits).*
-</div>
-
-<br />
-
-<table>
-<tr>
-<td width="33%" valign="top">
-
-### 🔴 Without NXA
-Coding agents running `tshark -T json` or reading raw `.har` files require a ~400 MB Wireshark install, flood **250,000+ tokens** of static assets and heartbeats into the context window, and leak live `Bearer` JWTs, session cookies, and API keys to cloud LLMs.
-
-</td>
-<td width="33%" valign="top">
-
-### ⚡ With NXA (`nxa critique`)
-A single **`753 KB` pure-Rust binary** (`0` C deps, `0` `tokio`) parses `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl` in **0.2–1.4 ms** and emits a **~103–209 token** deterministic causal autopsy across **15 root-cause detectors**. Healthy captures output a single zero-noise line.
-
-</td>
-<td width="33%" valign="top">
-
-### 🛡️ Zero-Leak Vault & Diff
-Secrets become deterministic semantic tokens (`<JWT#1 sub:19f8 exp:EXPIRED(-14s)>`, `<COOKIE:session_id#1>`) shared across flows and `nxa diff` pairs—so agents can pinpoint stale-token races and missing headers without ever seeing a raw credential.
-
-</td>
-</tr>
-</table>
-
----
 
 ## Quick Start
 
-### 1. One-Command Install (macOS / Linux)
+With [nxa](#install) on your `PATH`, try the [sample checkout HAR](docs/checkout.har) from the **repository root**:
+
 ```sh
-curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
-nxa doctor
+nxa docs/checkout.har --no-src
+nxa inspect @f2 docs/checkout.har
 ```
 
-### 2. Or via Cargo / npx
-```sh
-# Rust
-cargo install --path crates/nxa-cli
+Both `POST /graphql` calls returned `200 OK`. The first command flags `SILENT_HTTP200_FAULT` on **`@f2`**. The second shows `TENANT_MISMATCH` in `errors[0].extensions.code`. Both commands exit with code `0` when they complete successfully, even when the report flags an anomaly.
 
-# Node wrapper
-npx -y nxa-mcp --help
+**Next:** Check the API contract. Was this rejection expected? Review how the client handles GraphQL `errors`. The response doesn't say why the tenant didn't match.
+
+### Install
+
+Put the `nxa` binary from [Releases](https://github.com/qybaihe/nxa/releases) on your `PATH`, or install from the repository root with stable Rust and Cargo:
+
+```sh
+cargo install --locked --path crates/nxa-cli
 ```
 
-### 3. Essential CLI Workflows
-```sh
-# Deterministic root-cause autopsy (implicit critique — works on HAR, PCAPNG, .gz, Playwright trace.zip!)
-nxa capture.har
-nxa test-results/checkout/trace.zip
+### Your own capture
 
-# Drill into any @f<id> flow ref from critique output
-nxa inspect @f181 capture.har
+NXA (Network X-ray Anything) analyzes HAR, HAR.GZ, Playwright `trace.zip`, JSONL, PCAP and PCAPNG files locally. Replace `docs/checkout.har` with your file and use the `@f…` reference from **your report** with `nxa inspect`.
 
-# Forgiving Nxa-Pipe queries (where/filter/grep/head/tail/==)
-nxa query 'flows | where status >= 400 | head(10)' capture.har
-nxa query 'flows | grep("TENANT_MISMATCH")' trace.zip
+The example uses `--no-src` to skip source lookup. Omit it to look for matching lines in a nearby project. To compare a working capture with a failing one, pass both files to `nxa diff`, working one first. A successful comparison exits with code `0` even when it reports differences.
 
-# Path-normalized good-vs-bad diff with shared Vault token IDs
-nxa diff good.har.gz bad.har.gz
-
-# Version-matched built-in skills & PreToolUse hook shield
-nxa skills get core
-nxa setup --client claude --with-hooks
-```
+[Evidence and limits](#evidence-and-limits) · [Protocol coverage](#protocol-and-fault-coverage) · [Query reference](#nxa-pipe-reference) · [Agent setup](#agent-setup) · [FAQ](#faq)
 
 ---
 
@@ -124,7 +59,7 @@ flowchart LR
     PCAP[".pcap / .pcapng (Eth/VLAN/SLL/Lo/Raw)"]
     PROXY["nxa capture (std::net HTTP/CONNECT)"]
   end
-  subgraph VAULT["2. Zero-Leak Vault"]
+  subgraph VAULT["2. Credential masking"]
     SCRUB["JWT Decode + Hash + Expiry Delta\nBearer / Basic / Cookie / JSON / Form Scrub"]
   end
   subgraph CORE["3. Causal Forensics Engine"]
@@ -134,7 +69,7 @@ flowchart LR
     SVG["Zero-Dep Waterfall SVG & Sanitize/Curl"]
   end
   subgraph OUT["4. Agent-Native Surfaces"]
-    CLI["nxa CLI (753 KB) + nxa setup"]
+    CLI["nxa CLI + nxa setup"]
     MCP["nxa mcp (4 Tools, <600 tok)"]
     WASM["nxa-wasm (wasm32)"]
   end
@@ -154,13 +89,25 @@ flowchart LR
 
 ## Evidence and Limits
 
-- **Measured deterministic fixtures:** The 20-scenario benchmark (`crates/nxa-cli/examples/bench_suite.rs`) synthesizes realistic noisy `.har`, `.har.gz`, `.pcap`, `.pcapng`, and `.jsonl` captures with hundreds of background 200 OK flows and synthetic credentials. All numbers in this README are measured directly from that runner.
-- **Encrypted TLS boundary:** Without TLS MITM termination or SSLKEYLOGFILE decryption, NXA inspects cleartext TLS handshake metadata (`SNI`, `ALPN`, negotiated TLS version, cipher suite, and unencrypted `Alert` records) and TCP transport faults (`SYN` timeout, `RST`, zero-window stall), not encrypted HTTP payloads inside TLS tunnels. For full HTTPS payload inspection, capture a browser `.har` or use a local proxy.
+- **What the report establishes:** The synthetic checkout HAR pairs a successful cart query with the error from the [Playwright benchmark fixture](crates/nxa-cli/examples/bench_suite.rs). An expected rejection can trigger the same flag. A missing or truncated body can hide an error. Matching source lines are possible call sites, not proof of a cause or a fix.
+- **When to use native tools:** Use DevTools for live requests and full response bodies, Playwright Trace Viewer for UI actions and screenshots, or Wireshark for individual packets. NXA cannot read encrypted HTTPS bodies from a PCAP. For GraphQL errors, export a HAR with response content.
+- **Before sharing:** NXA analyzes captures locally and masks recognized credentials. Review reports and sanitized files for sensitive data, especially in free text, before sharing them with people or agents.
+- **Scope of the numbers:** The [benchmark table](#benchmark-20-targets) covers 20 synthetic scenarios. The [benchmark runner](crates/nxa-cli/examples/bench_suite.rs) and the [blind agent study](docs/evals/empirical-agent-study.md) describe different tests. Their results don't guarantee the same coverage, timing or redaction on your traffic.
 - **Token accounting:** Token counts are estimated consistently as `bytes / 4`: raw UTF-8 text bytes for `.har` and `.jsonl`, uncompressed HAR UTF-8 text bytes for `.har.gz`, and equivalent `tshark -T json` verbose packet dump bytes (`~3×` binary wire size) for `.pcap` and `.pcapng`, since LLMs cannot ingest raw binary captures directly.
+
+### Empirical Results: Blind Subagent A/B Study (v1.2.0)
+
+One control agent and one agent using NXA attempted each of six code-fix tasks. See the [study design and per-task results](docs/evals/empirical-agent-study.md).
+
+<p align="center">
+  <img src="docs/assets/agent-ab-eval.svg" alt="Historical v1.2.0 study: 43 vs 39 tool calls, 4 vs 0 tasks where agents exposed a wire secret, and 6 of 6 tasks passed in each group." width="860" />
+</p>
 
 ---
 
 ## Competitor Comparison Matrix
+
+The sizes and benchmark figures below reflect the historical v1.2.0 comparison.
 
 <div align="center">
 <img src="docs/assets/benchmark-bars.svg" alt="NXA 4-Quadrant Magnitude Comparison Chart" width="1200" />
@@ -173,8 +120,8 @@ flowchart LR
 | **Engine Stack** | **Pure Rust (`0` C deps)** | Node.js + `tshark` | Python + `tshark` | Python + `mitmproxy` | Manual CLI / raw dump |
 | **External Install Size** | **`753 KB` static binary** | ~420 MB (Wireshark + Node) | ~450 MB (Wireshark + Py) | ~115 MB (Python + deps) | ~400 MB (`tshark`) |
 | **Formats Supported** | **HAR, HAR.GZ, PCAP, PCAPNG, JSONL** | PCAP / PCAPNG | PCAP / PCAPNG | Live MITM proxy only | Single format |
-| **Secret Protection** | **Zero-Leak Semantic Vault (`0` leaks)** | None (raw credentials) | None (raw credentials) | Manual scripting | Leaks raw JWT/Cookies |
-| **Deterministic Root-Cause Engine** | **12 Detectors (`< 1 ms`)** | None (raw packet text) | None (raw packet text) | None | None (LLM guesses) |
+| **Secret Protection** | **Masks recognized credentials** | None (raw credentials) | None (raw credentials) | Manual scripting | May contain credentials |
+| **Fault detection** | [Pattern-based checks](#protocol-and-fault-coverage) | None (raw packet text) | None (raw packet text) | None | Manual inspection |
 | **Good-vs-Bad `diff`** | **Path-normalized + shared Vault IDs** | No | No | No | Manual |
 | **LLM SSE Stream Faults** | **Yes (`SSE_STREAM_MID_FLIGHT_FAULT`)** | No | No | Partial | No |
 | **Waterfall SVG** | **Zero-dep `< 50 KB` SVG** | No | No | No | No |
@@ -182,21 +129,21 @@ flowchart LR
 
 ---
 
-## Zero-Leak Semantic Vault: Before → After
+## Credential masking: Before → After
 
 <div align="center">
-<img src="docs/assets/vault-transformation.svg" alt="Zero-Leak Semantic Vault Transformation Pipeline" width="1200" />
+<img src="docs/assets/vault-transformation.svg" alt="Examples of how NXA replaces recognized credentials with placeholders" width="1200" />
 </div>
 
 <br />
 
-| Credential Class | Raw Secret (Blocked Locally in `nxa-core`) | NXA Vault Token (Emitted to LLM) | Retained AI Reasoning Signal |
+| Credential Class | Input field (illustrative) | NXA Vault Token | Retained investigation signal |
 | --- | --- | --- | --- |
-| **Expired JWT** | `Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIi...` | `<JWT#1 sub:19f8 exp:EXPIRED(-14s)>` | Exact subject hash + `-14s` expiry delta proves `AUTH_REFRESH_RACE` |
-| **Refreshed Valid JWT** | `{"access_token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIi..."}` | `<JWT#2 sub:19f8 exp:VALID(+48m)>` | Shared `sub:19f8` links stale vs fresh tokens across flows & `nxa diff` |
-| **Multi-Key Cookie** | `Cookie: session_id=sess_live_001122; csrf=tok_a9f8` | `<COOKIE:session_id#1>; <COOKIE:csrf#2>` | Preserves cookie names & identity equality for `SameSite`/`Secure` drops |
-| **JSON / Query API Key** | `X-Api-Key: sk_live_99a8b7c6...` / `?api_key=sk_live_...` | `<SECRET:API_KEY#1>` | Detects key reuse, stripped keys on `302` redirects, & 32+ secret formats |
-| **`nxa curl` / `sanitize`** | Raw browser "Copy as cURL" with live Bearer & Cookie | `curl ... -H "Authorization: Bearer $TOKEN"` | Safe-to-paste `curl` & sanitized `.har` with `0` plaintext survivors |
+| **Expired JWT** | `Authorization: Bearer [expired JWT]` | `<JWT#1 sub:19f8 exp:EXPIRED(-14s)>` | Subject hash and `-14s` expiry delta help investigate `AUTH_REFRESH_RACE` |
+| **Refreshed Valid JWT** | `{"access_token":"[refreshed JWT]"}` | `<JWT#2 sub:19f8 exp:VALID(+48m)>` | Shared `sub:19f8` links stale vs fresh tokens across flows & `nxa diff` |
+| **Multi-Key Cookie** | `Cookie: session_id=[value]; csrf=[value]` | `<COOKIE:session_id#1>; <COOKIE:csrf#2>` | Preserves cookie names & identity equality for `SameSite`/`Secure` drops |
+| **JSON / Query API Key** | `X-Api-Key: [value]` / `?api_key=[value]` | `<SECRET:API_KEY#1>` | Detects key reuse, stripped keys on `302` redirects, & 32+ secret formats |
+| **`nxa curl` / `sanitize`** | Raw browser “Copy as cURL” | Environment placeholders or masked values | Review the generated command or HAR before sharing |
 
 ---
 
@@ -220,7 +167,7 @@ flowchart LR
 
 ## Benchmark: 20 Targets
 
-Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
+This table records the historical 20-scenario benchmark. Run the current suite with `cargo run --release -p nxa-cli --example bench_suite`.
 
 | # | Scenario | Format | Latency | Raw Tokens | NXA Tokens | Reduction | Recall |
 | --- | --- | --- | ---: | ---: | ---: | ---: | :---: |
@@ -246,11 +193,18 @@ Reproduce locally: `cargo run --release -p nxa-cli --example bench_suite`
 | 20 | `happy_eyeballs_v6_stall` | HAR | 0.80 ms | 24,973 | 198 | **99.2%** | OK |
 | **Total** | **20 Scenarios** | **HAR/GZ/PCAP/NG/JSONL** | **~0.83 ms avg** | **698,339** | **2,575** | **99.63%** | **20/20** |
 
-> **Vault Audit:** `0` raw synthetic secrets leaked across all 20 scenarios.
+> **Historical vault audit:** The runner found none of its checked synthetic secret values in the output for these 20 scenarios.
 
 ---
 
 ## Nxa-Pipe Reference
+
+Try both filters on the [checkout sample](docs/checkout.har). The status filter returns no matches. `failed` also checks the response body and finds `@f2`.
+
+```sh
+nxa query 'flows | status(>=400)' docs/checkout.har
+nxa query 'flows | failed' docs/checkout.har
+```
 
 Formal GBNF grammar: [`grammar/nxa_pipe.gbnf`](grammar/nxa_pipe.gbnf) (`nxa spec --gbnf`)
 
@@ -274,15 +228,19 @@ Add NXA to Claude Code, Codex, Cursor, or Antigravity (`4` tools total, `< 600` 
 }
 ```
 
-Verify your installation end-to-end with `nxa doctor`.
+Verify your installation with `nxa doctor`. For Claude Code, preview the optional capture-read hooks with `nxa setup --client claude --with-hooks --dry-run`.
 
 ---
 
 ## FAQ
 
-- **Does NXA require Wireshark, `tshark`, or `libpcap`?** No. `nxa` is a single `753 KB` pure-Rust binary with zero C dependencies.
-- **Why only 4 MCP tools?** Bloated 30-tool MCP servers waste thousands of context tokens before the first turn. `critique`, `query`, `diff`, and `draw` cover 100% of network debugging in `< 600` tokens.
+- **Does NXA require Wireshark, `tshark`, or `libpcap`?** No. `nxa` is a single pure-Rust binary with zero C dependencies.
+- **Which MCP tools are available?** `critique`, `query`, `diff`, and `draw` analyze a capture, filter requests, compare two captures, and draw a waterfall, respectively.
 - **Is `nxa-core` WASM-compatible?** Yes — `crates/nxa-wasm` compiles cleanly to `wasm32-unknown-unknown` in CI on every commit.
+
+## Languages
+
+**English** · [简体中文](docs/readme/README_zh.md) · [繁體中文](docs/readme/README_zh-TW.md) · [日本語](docs/readme/README_ja.md) · [한국어](docs/readme/README_ko.md) · [Türkçe](docs/readme/README_tr.md) · [Русский](docs/readme/README_ru.md) · [Tiếng Việt](docs/readme/README_vi.md) · [ไทย](docs/readme/README_th.md) · [Deutsch](docs/readme/README_de.md) · [Español](docs/readme/README_es.md) · [Français](docs/readme/README_fr.md) · [Українська](docs/readme/README_uk.md) · [Polski](docs/readme/README_pl.md) · [Português (Brasil)](docs/readme/README_pt-BR.md) · [العربية](docs/readme/README_ar.md) · [فارسی](docs/readme/README_fa.md) · [Bahasa Indonesia](docs/readme/README_id.md) · [Italiano](docs/readme/README_it.md) · [Ελληνικά](docs/readme/README_el.md) · [മലയാളം](docs/readme/README_ml.md) · [Roman Urdu](docs/readme/README_ur-Latn.md) · [Română](docs/readme/README_ro.md)
 
 ## License
 
