@@ -60,13 +60,13 @@ pub fn parse_http_stream(
         };
         res_off += next_res_off;
 
-        let mut req_tokens = Vec::new();
         let mut res_tokens = Vec::new();
 
         let (path, raw_query) = match req.path.split_once('?') {
             Some((p, q)) => (p.to_string(), Some(q.to_string())),
             None => (req.path.clone(), None),
         };
+        let (path, mut req_tokens) = vault.scrub_text(&path, now_sec);
         let query = raw_query.map(|q| {
             let (sq, toks) = vault.scrub_query(&q, now_sec);
             req_tokens.extend(toks);
@@ -86,7 +86,7 @@ pub fn parse_http_stream(
 
         let req_body_preview = if !req.body.is_empty() {
             let s = String::from_utf8_lossy(&req.body).to_string();
-            let (sb, toks) = vault.scrub_body(&s, now_sec);
+            let (sb, toks) = vault.scrub_request_body(&s, now_sec);
             req_tokens.extend(toks);
             Some(truncate(sb, 512))
         } else {
@@ -106,10 +106,10 @@ pub fn parse_http_stream(
             let mut rh = Vec::new();
             let mut gs = None;
             for (name, val) in r.headers {
-                if name.eq_ignore_ascii_case("grpc-status") {
-                    gs = Some(val.trim().to_string());
-                }
                 let (sv, toks) = vault.scrub_header(&name, &val, now_sec);
+                if name.eq_ignore_ascii_case("grpc-status") {
+                    gs = Some(sv.trim().to_string());
+                }
                 res_tokens.extend(toks);
                 rh.push(Header { name, value: sv });
             }
@@ -122,13 +122,13 @@ pub fn parse_http_stream(
                 let s = String::from_utf8_lossy(&r.body).to_string();
                 let (sb, toks) = vault.scrub_body(&s, now_sec);
                 res_tokens.extend(toks);
-                Some(truncate(sb, 1024))
+                Some(super::har::response_preview(sb))
             } else {
                 None
             };
             (
                 r.status,
-                r.reason,
+                vault.scrub_text(&r.reason, now_sec).0,
                 rh,
                 preview,
                 r.body.len(),

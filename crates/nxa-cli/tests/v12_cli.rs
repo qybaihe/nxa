@@ -21,6 +21,151 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
 }
 
 #[test]
+fn triage_batch_accounts_for_every_capture_and_keeps_usable_results() {
+    let dir = temp_dir("mixed");
+    let clean = r#"{"url":"https://local.test/api","status":200}"#;
+    let failed =
+        r#"{"url":"https://local.test/api","status":503,"res_body":{"code":"UPSTREAM_DOWN"}}"#;
+    for (file, data) in [
+        ("clean.jsonl", clean),
+        ("failed.jsonl", failed),
+        ("empty.har", r#"{"log":{"entries":[]}}"#),
+        ("unrelated.jsonl", r#"{"event":"log"}"#),
+        ("unsupported.zip", "not a capture"),
+    ] {
+        fs::write(dir.join(file), data).unwrap();
+    }
+    let output = Command::new(nxa_bin())
+        .arg(&dir)
+        .args(["--no-src", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    let batch: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(batch["scanned"], 5);
+    assert_eq!(batch["clean_skipped"], 1);
+    assert_eq!(batch["errors"].as_array().unwrap().len(), 3);
+    assert_eq!(batch["anomalous_captures"][0]["report"]["failed_flows"], 1);
+    let result = Command::new(nxa_bin())
+        .current_dir(&dir)
+        .args(["failed.jsonl", "--no-src"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(!text.contains("clean"));
+    assert!(text.contains("503") && text.contains("UPSTREAM_DOWN"));
+    assert!(text.contains("nxa inspect @f1 failed.jsonl"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn triage_single_rejection_and_missing_flow_have_distinct_exit_codes() {
+    let dir = temp_dir("rejection");
+    fs::write(
+        dir.join("sample.jsonl"),
+        r#"{"url":"https://local.test/notes","status":422,"res_body":{"message":"tag required"}}"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(nxa_bin())
+            .current_dir(&dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let result = run(&["sample.jsonl", "--no-src"]);
+    assert!(result.status.success());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains("422") && text.contains("tag required") && !text.contains("clean"));
+    let missing = run(&["inspect", "@f181", "sample.jsonl"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8(missing.stderr)
+        .unwrap()
+        .contains("nxa query 'flows' sample.jsonl"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn triage_code_candidates_and_errors_never_echo_raw_values() {
+    let dir = temp_dir("evidence");
+    fs::write(
+        dir.join("route.ts"),
+        "fetch('/checkout', {apiKey: 'FAKE_SOURCE_MARKER'});\nthrow new Error('TENANT_MISMATCH');",
+    )
+    .unwrap();
+    fs::write(dir.join("noise.ts"), "const checkoutButton = true;").unwrap();
+    fs::write(
+        dir.join("client.ts"),
+        "fetch('/checkout', {apiKey: 'FAKE_SOURCE_MARKER'});",
+    )
+    .unwrap();
+    let record = json!({
+        "method":"POST", "url":"https://local.test/checkout?api-key=FAKE_QUERY_MARKER", "status":200,
+        "req_headers":{"X-Access-Token":"FAKE_HEADER_MARKER","Referer":"https://local.test/?token=FAKE_REF_MARKER"},
+        "req_body":{"code":"FAKE_OAUTH_MARKER","clientSecret":"FAKE_CLIENT_MARKER"},
+        "res_headers":{"Location":"/next?code=FAKE_NEXT_MARKER"},
+        "res_body":{"success":false,"code":"TENANT_MISMATCH","message":"Bearer FAKE_TEXT_MARKER","cookie":"FAKE_COOKIE_MARKER"}
+    });
+    fs::write(dir.join("case.jsonl"), record.to_string()).unwrap();
+    fs::write(
+        dir.join("good.jsonl"),
+        r#"{"method":"POST","url":"https://local.test/checkout","status":200}"#,
+    )
+    .unwrap();
+    fs::write(dir.join("bad.har"), r#"{"log":{"entries":[{"request":{"method":"GET","url":"https://local.test/"},"response":{"status":"FAKE_PARSE_MARKER"}}]}}"#).unwrap();
+    for args in [
+        vec!["case.jsonl", "--src", "."],
+        vec!["case.jsonl", "--src", ".", "--json"],
+        vec!["inspect", "@f1", "case.jsonl"],
+        vec!["curl", "@f1", "case.jsonl"],
+        vec!["diff", "good.jsonl", "case.jsonl", "--src", ".", "--json"],
+        vec!["sanitize", "case.jsonl", "--out", "clean.har"],
+        vec!["bad.har"],
+        vec![
+            "query",
+            "flows | invalid(Bearer FAKE_PIPE_MARKER)",
+            "case.jsonl",
+        ],
+    ] {
+        let out = Command::new(nxa_bin())
+            .current_dir(&dir)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.success(),
+            !matches!(args[0], "bad.har" | "query")
+        );
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(!output.contains("MARKER"), "raw marker in {}", args[0]);
+        if args[0] == "case.jsonl" {
+            assert!(output.contains("TENANT_MISMATCH") && output.contains("route.ts"));
+            assert!(output.contains("client.ts") && !output.contains("noise.ts"));
+            if !args.contains(&"--json") {
+                assert!(output.contains("candidate") && output.contains("route.ts:2"));
+            }
+        }
+    }
+    assert!(!fs::read_to_string(dir.join("clean.har"))
+        .unwrap()
+        .contains("MARKER"));
+    let response = nxa_mcp::handle_request(
+        &json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+            "name":"critique", "arguments":{"path":dir.join("case.jsonl"), "src_dir":dir}
+        }}),
+    )
+    .unwrap()
+    .to_string();
+    assert!(response.contains("TENANT_MISMATCH") && !response.contains("MARKER"));
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn directory_batch_triage_skips_clean_and_pinpoints_code() {
     let dir = temp_dir("batch");
     fs::write(dir.join("package.json"), r#"{"name":"batch-demo"}"#).unwrap();

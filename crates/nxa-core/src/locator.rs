@@ -9,7 +9,7 @@
 
 use crate::critique::normalize_path;
 use crate::model::{Anomaly, Capture, CodePointer, Flow};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
@@ -21,12 +21,25 @@ pub struct SignalToken {
 
 /// Extract high-signal searchable tokens from a capture's detected anomalies.
 pub fn extract_signal_tokens(capture: &Capture, anomalies: &[Anomaly]) -> Vec<SignalToken> {
+    let ids = anomalies
+        .iter()
+        .filter_map(|anomaly| anomaly.primary_flow_id)
+        .take(4);
+    signal_tokens(capture, anomalies, ids)
+}
+
+fn signal_tokens(
+    capture: &Capture,
+    anomalies: &[Anomaly],
+    flow_ids: impl Iterator<Item = usize>,
+) -> Vec<SignalToken> {
     let flow_map: HashMap<usize, &Flow> = capture.flows.iter().map(|f| (f.id, f)).collect();
     let mut scores: HashMap<String, usize> = HashMap::new();
 
     let mut add_token = |tok: &str, weight: usize| {
         let t = tok.trim();
-        if t.len() < 4 || is_noise_token(t) {
+        if !(4..=120).contains(&t.len()) || t.contains(['<', '>', '\n', '\r']) || is_noise_token(t)
+        {
             return;
         }
         let entry = scores.entry(t.to_string()).or_insert(0);
@@ -58,13 +71,15 @@ pub fn extract_signal_tokens(capture: &Capture, anomalies: &[Anomaly]) -> Vec<Si
                 add_token(&quoted, 10);
             }
         }
+    }
 
-        let Some(fid) = a.primary_flow_id else {
-            continue;
-        };
+    for fid in flow_ids.take(4) {
         let Some(&f) = flow_map.get(&fid) else {
             continue;
         };
+        if f.is_static_asset() {
+            continue;
+        }
 
         // 1. Normalized route path (e.g., /v2/billing/checkout)
         let norm_path = normalize_path(&f.path);
@@ -78,11 +93,6 @@ pub fn extract_signal_tokens(capture: &Capture, anomalies: &[Anomaly]) -> Vec<Si
             if segs.len() >= 2 {
                 let tail2 = format!("/{}/{}", segs[segs.len() - 2], segs[segs.len() - 1]);
                 add_token(&tail2, 11);
-            }
-            if let Some(last) = segs.last() {
-                if last.len() >= 5 {
-                    add_token(last, 5);
-                }
             }
         }
 
@@ -118,6 +128,15 @@ pub fn extract_signal_tokens(capture: &Capture, anomalies: &[Anomaly]) -> Vec<Si
             .flatten()
         {
             if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+                if let Some(code) = val
+                    .get("code")
+                    .or_else(|| val.pointer("/error/code"))
+                    .and_then(|code| code.as_str())
+                {
+                    if is_upper_snake_code(code) {
+                        add_token(code, 20);
+                    }
+                }
                 if let Some(op) = val.get("operationName").and_then(|v| v.as_str()) {
                     add_token(op, 12);
                 }
@@ -128,10 +147,10 @@ pub fn extract_signal_tokens(capture: &Capture, anomalies: &[Anomaly]) -> Vec<Si
                             .and_then(|e| e.get("code"))
                             .and_then(|c| c.as_str())
                         {
-                            add_token(code, 12);
+                            add_token(code, 20);
                         }
                         if let Some(code) = err.get("code").and_then(|c| c.as_str()) {
-                            add_token(code, 12);
+                            add_token(code, 20);
                         }
                     }
                 }
@@ -294,11 +313,58 @@ pub fn locate_code_pointers(
     src_dir: &Path,
     max_results: usize,
 ) -> Vec<CodePointer> {
-    if anomalies.is_empty() || !src_dir.exists() {
-        return Vec::new();
+    let tokens = if anomalies.is_empty() {
+        let relevant = |flow: &&Flow| {
+            !flow.is_static_asset()
+                && (flow.status == 0
+                    || flow.status >= 500
+                    || (flow.status >= 400
+                        && matches!(flow.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE")))
+        };
+        let mut candidates = capture.flows.iter().filter(relevant).peekable();
+        if candidates.peek().is_none() {
+            return Vec::new();
+        }
+        let successes = capture.later_successes();
+        let ids = candidates
+            .filter(|flow| !successes.contains_key(&flow.id))
+            .map(|flow| flow.id);
+        signal_tokens(capture, anomalies, ids)
+    } else {
+        extract_signal_tokens(capture, anomalies)
+    };
+    locate_tokens(tokens, src_dir, max_results)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn locate_diff_code_pointers(
+    capture: &Capture,
+    report: &crate::DiffReport,
+    src_dir: &Path,
+    max_results: usize,
+) -> Vec<CodePointer> {
+    let ids = report
+        .regressions
+        .iter()
+        .filter_map(|regression| regression.bad_flow_id);
+    locate_tokens(signal_tokens(capture, &[], ids), src_dir, max_results)
+}
+
+pub(crate) fn format_code_pointers(output: &mut String, pointers: &[CodePointer]) {
+    if !pointers.is_empty() {
+        output.push_str("\nCODE POINTERS (search candidates only; verify the executed path):\n");
+        for pointer in pointers {
+            output.push_str(&format!(
+                "  {}:{} | {}\n",
+                pointer.file, pointer.line, pointer.preview
+            ));
+        }
     }
-    let tokens = extract_signal_tokens(capture, anomalies);
-    if tokens.is_empty() {
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn locate_tokens(tokens: Vec<SignalToken>, src_dir: &Path, max_results: usize) -> Vec<CodePointer> {
+    if tokens.is_empty() || max_results == 0 {
         return Vec::new();
     }
 
@@ -338,7 +404,11 @@ pub fn locate_code_pointers(
 
         for (idx, line) in content.lines().enumerate() {
             let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.len() > 400 {
+            if trimmed.is_empty()
+                || trimmed.len() > 400
+                || trimmed.starts_with("//")
+                || trimmed.starts_with('#')
+            {
                 continue;
             }
             let line_lower = trimmed.to_ascii_lowercase();
@@ -346,13 +416,24 @@ pub fn locate_code_pointers(
             let mut matched = Vec::new();
 
             for (ltok, orig, weight) in &lower_tokens {
-                if line_lower.contains(ltok.as_str()) {
+                let boundary = |ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '_' | '-');
+                if line_lower.match_indices(ltok.as_str()).any(|(offset, _)| {
+                    (ltok.starts_with('/')
+                        || line_lower[..offset]
+                            .chars()
+                            .next_back()
+                            .is_none_or(boundary))
+                        && line_lower[offset + ltok.len()..]
+                            .chars()
+                            .next()
+                            .is_none_or(boundary)
+                }) {
                     score += *weight;
                     matched.push((*orig).to_string());
                 }
             }
 
-            if score == 0 {
+            if score < 9 {
                 continue;
             }
 
@@ -374,13 +455,7 @@ pub fn locate_code_pointers(
                 continue;
             }
 
-            let preview = if trimmed.chars().count() > 110 {
-                let mut p: String = trimmed.chars().take(107).collect();
-                p.push_str("...");
-                p
-            } else {
-                trimmed.to_string()
-            };
+            let preview = format!("candidate matched: {}", matched.join(", "));
 
             let cp = CodePointer {
                 file: rel_path.clone(),
@@ -411,18 +486,8 @@ pub fn locate_code_pointers(
             .then_with(|| a.line.cmp(&b.line))
     });
 
-    // Deduplicate by file
-    let mut seen = HashSet::new();
-    let mut out = Vec::new();
-    for c in candidates {
-        if seen.insert(c.file.clone()) {
-            out.push(c);
-            if out.len() >= max_results {
-                break;
-            }
-        }
-    }
-    out
+    candidates.truncate(max_results);
+    candidates
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -437,6 +502,12 @@ fn collect_source_files(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     paths.sort();
 
     for path in paths {
+        if out.len() >= 1500 {
+            break;
+        }
+        if path.is_symlink() {
+            continue;
+        }
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };

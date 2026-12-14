@@ -3,8 +3,8 @@
 
 use nxa_core::{
     critique, diff_captures, discover_repo_root, format_critique, format_diff,
-    locate_code_pointers, parse_capture, parse_capture_with_vault, render_waterfall_svg,
-    CritiqueFocus, SecretVault,
+    locate_code_pointers, locate_diff_code_pointers, parse_capture, parse_capture_with_vault,
+    render_waterfall_svg, CritiqueFocus, SecretVault,
 };
 use nxa_lang::{eval_query, filter_flows};
 use serde_json::{json, Value};
@@ -144,7 +144,12 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i32, String)> {
         "critique" => {
             let path = req_str(args, "path")?;
             let focus_str = args.get("focus").and_then(|v| v.as_str()).unwrap_or("all");
-            let focus = CritiqueFocus::parse(focus_str).unwrap_or(CritiqueFocus::All);
+            let focus = CritiqueFocus::parse(focus_str).ok_or_else(|| {
+                (
+                    -32602,
+                    "Unknown focus; use all, auth, cors, latency or transport".into(),
+                )
+            })?;
             let bytes = fs::read(path).map_err(|e| (-32000, format!("read {path}: {e}")))?;
             let cap = parse_capture(&bytes).map_err(|e| (-32000, e.to_string()))?;
             let mut report = critique(&cap, focus);
@@ -185,8 +190,7 @@ fn call_tool(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 .map(|s| Path::new(s).to_path_buf())
                 .or_else(|| discover_repo_root(Path::new(bad_path)));
             if let Some(dir) = src_dir {
-                let bad_crit = critique(&bad, CritiqueFocus::All);
-                report.code_pointers = locate_code_pointers(&bad, &bad_crit.anomalies, &dir, 5);
+                report.code_pointers = locate_diff_code_pointers(&bad, &report, &dir, 5);
             }
             Ok(format_diff(&report))
         }

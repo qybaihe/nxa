@@ -1,9 +1,10 @@
 use crate::error::{NxaError, Result};
-use crate::ingest::har::{parse_har, parse_har_entries, HarEntry};
+use crate::ingest::har::{har_entries, parse_har_entries, HarEntry};
 use crate::ingest::jsonl::parse_jsonl;
 use crate::model::{Capture, CaptureFormat};
 use crate::vault::SecretVault;
 use flate2::read::DeflateDecoder;
+use std::collections::HashMap;
 use std::io::Read;
 
 const MAX_ZIP_ENTRY_BYTES: usize = 64 * 1024 * 1024;
@@ -20,6 +21,21 @@ struct ZipEntry {
 
 pub fn parse_playwright_zip(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
     let entries = list_zip_entries(bytes)?;
+    let index: HashMap<_, _> = entries
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry))
+        .collect();
+    let mut remaining = MAX_ZIP_ENTRY_BYTES;
+    let mut read = |name: &str| {
+        let entry = index.get(name).ok_or_else(|| {
+            NxaError::HarParse(
+                "missing body resource; export the complete ZIP with snapshots enabled".into(),
+            )
+        })?;
+        let data = extract_entry(bytes, entry, remaining)?;
+        remaining -= data.len();
+        Ok(data)
+    };
 
     // Priority 1: Playwright *.network NDJSON traces
     let mut network_har_entries: Vec<HarEntry> = Vec::new();
@@ -27,52 +43,56 @@ pub fn parse_playwright_zip(bytes: &[u8], vault: &mut SecretVault) -> Result<Cap
     for entry in &entries {
         if entry.name.ends_with(".network") {
             found_network = true;
-            let raw = extract_entry(bytes, entry)?;
+            let raw = read(&entry.name)?;
             let text = std::str::from_utf8(&raw)
-                .map_err(|e| NxaError::HarParse(format!("invalid utf8 in {}: {e}", entry.name)))?;
-            for line in text.lines() {
+                .map_err(|_| NxaError::HarParse("invalid UTF-8 in trace.network".into()))?;
+            for (line_number, line) in text.lines().enumerate() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() {
                     continue;
                 }
-                if let Ok(val) = serde_json::from_str::<serde_json::Value>(trimmed) {
-                    // Playwright format: {"type": "resource-snapshot", "snapshot": { ...HarEntry... }}
-                    if let Some(snap) = val.get("snapshot") {
-                        if let Ok(he) = serde_json::from_value::<HarEntry>(snap.clone()) {
-                            network_har_entries.push(he);
-                            continue;
-                        }
-                    }
-                    // Fallback: raw HarEntry per line
-                    if let Ok(he) = serde_json::from_value::<HarEntry>(val) {
-                        network_har_entries.push(he);
-                    }
-                }
+                let invalid = |_| {
+                    NxaError::HarParse(format!(
+                        "invalid trace.network record at line {}; re-export the trace",
+                        line_number + 1
+                    ))
+                };
+                let mut record: serde_json::Value =
+                    serde_json::from_str(trimmed).map_err(invalid)?;
+                let snapshot = record
+                    .get_mut("snapshot")
+                    .map(serde_json::Value::take)
+                    .unwrap_or(record);
+                network_har_entries.push(serde_json::from_value(snapshot).map_err(invalid)?);
             }
         }
     }
     if found_network {
-        return Ok(parse_har_entries(
+        return parse_har_entries(
             network_har_entries,
             CaptureFormat::PlaywrightZip,
             vault,
-        ));
+            read,
+        );
     }
 
     // Priority 2: Embedded .har file
     for entry in &entries {
         if entry.name.ends_with(".har") {
-            let raw = extract_entry(bytes, entry)?;
-            let mut cap = parse_har(&raw, vault)?;
-            cap.format = CaptureFormat::PlaywrightZip;
-            return Ok(cap);
+            let raw = read(&entry.name)?;
+            return parse_har_entries(
+                har_entries(&raw)?,
+                CaptureFormat::PlaywrightZip,
+                vault,
+                read,
+            );
         }
     }
 
     // Priority 3: Embedded .jsonl file
     for entry in &entries {
         if entry.name.ends_with(".jsonl") {
-            let raw = extract_entry(bytes, entry)?;
+            let raw = read(&entry.name)?;
             let mut cap = parse_jsonl(&raw, vault)?;
             cap.format = CaptureFormat::PlaywrightZip;
             return Ok(cap);
@@ -113,7 +133,7 @@ fn list_zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>> {
         bytes[eocd + 19],
     ]) as usize;
 
-    if cd_offset + cd_size > bytes.len() {
+    if cd_offset.saturating_add(cd_size) > eocd {
         return Err(NxaError::HarParse(
             "ZIP Central Directory out of bounds".to_string(),
         ));
@@ -163,33 +183,30 @@ fn list_zip_entries(bytes: &[u8]) -> Result<Vec<ZipEntry>> {
         pos = name_end + extra_len + comment_len;
     }
 
+    if entries.len() != entry_count || pos > end {
+        return Err(NxaError::HarParse("incomplete ZIP directory".into()));
+    }
     Ok(entries)
 }
 
-fn extract_entry(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>> {
+fn extract_entry(bytes: &[u8], entry: &ZipEntry, limit: usize) -> Result<Vec<u8>> {
     let off = entry.local_header_offset;
-    if off + 30 > bytes.len() || bytes[off..off + 4] != LFH_SIG {
-        return Err(NxaError::HarParse(format!(
-            "Invalid ZIP local file header for {}",
-            entry.name
-        )));
+    if off.saturating_add(30) > bytes.len() || bytes[off..off + 4] != LFH_SIG {
+        return Err(NxaError::HarParse("invalid ZIP local file header".into()));
     }
     let name_len = u16::from_le_bytes([bytes[off + 26], bytes[off + 27]]) as usize;
     let extra_len = u16::from_le_bytes([bytes[off + 28], bytes[off + 29]]) as usize;
-    let data_start = off + 30 + name_len + extra_len;
-    let data_end = data_start + entry.compressed_size;
+    let data_start = off.saturating_add(30 + name_len + extra_len);
+    let data_end = data_start.saturating_add(entry.compressed_size);
     if data_end > bytes.len() {
-        return Err(NxaError::HarParse(format!(
-            "ZIP entry data out of bounds for {}",
-            entry.name
-        )));
+        return Err(NxaError::HarParse("ZIP entry data out of bounds".into()));
     }
     let compressed = &bytes[data_start..data_end];
     match entry.compression_method {
         0 => {
-            if compressed.len() > MAX_ZIP_ENTRY_BYTES {
+            if compressed.len() > limit {
                 return Err(NxaError::HarParse(
-                    "ZIP entry exceeds 64 MB safety limit".to_string(),
+                    "ZIP content exceeds 64 MB safety limit".to_string(),
                 ));
             }
             Ok(compressed.to_vec())
@@ -197,20 +214,19 @@ fn extract_entry(bytes: &[u8], entry: &ZipEntry) -> Result<Vec<u8>> {
         8 => {
             let mut decoder = DeflateDecoder::new(compressed);
             let mut out = Vec::new();
-            let mut limited = decoder.by_ref().take((MAX_ZIP_ENTRY_BYTES + 1) as u64);
-            limited.read_to_end(&mut out).map_err(|e| {
-                NxaError::HarParse(format!("ZIP deflate failed for {}: {e}", entry.name))
-            })?;
-            if out.len() > MAX_ZIP_ENTRY_BYTES {
+            let mut limited = decoder.by_ref().take((limit + 1) as u64);
+            limited
+                .read_to_end(&mut out)
+                .map_err(|e| NxaError::HarParse(format!("ZIP deflate failed: {e}")))?;
+            if out.len() > limit {
                 return Err(NxaError::HarParse(
-                    "ZIP entry exceeds 64 MB safety limit".to_string(),
+                    "ZIP content exceeds 64 MB safety limit".to_string(),
                 ));
             }
             Ok(out)
         }
         other => Err(NxaError::HarParse(format!(
-            "Unsupported ZIP compression method {other} for {}",
-            entry.name
+            "Unsupported ZIP compression method {other}"
         ))),
     }
 }

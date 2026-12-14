@@ -18,10 +18,25 @@ pub fn parse_jsonl(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
         if line.is_empty() {
             continue;
         }
-        let val: Value = serde_json::from_str(line)
-            .map_err(|e| NxaError::HarParse(format!("jsonl line {}: {e}", line_idx + 1)))?;
-        let Some(obj) = val.as_object() else {
-            continue;
+        let invalid_record = || {
+            NxaError::HarParse(format!(
+                "JSONL line {}: expected an HTTP record with url or path and numeric status",
+                line_idx + 1
+            ))
+        };
+        let val: Value = serde_json::from_str(line).map_err(|_| invalid_record())?;
+        let obj = val.as_object().ok_or_else(invalid_record)?;
+        if !obj
+            .get("url")
+            .or_else(|| obj.get("path"))
+            .and_then(Value::as_str)
+            .is_some_and(|path| !path.trim().is_empty())
+        {
+            return Err(invalid_record());
+        }
+        let status = match obj.get("status").and_then(Value::as_u64) {
+            Some(status @ (0 | 100..=599)) => status as u16,
+            _ => return Err(invalid_record()),
         };
 
         let ts_ms = obj
@@ -75,24 +90,29 @@ pub fn parse_jsonl(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
                     .get("query")
                     .and_then(|v| v.as_str())
                     .map(|x| x.to_string());
-                (s, h, p, q)
+                let (path, query) = p.split_once('?').map_or((p.as_str(), q), |(path, query)| {
+                    (path, Some(query.to_string()))
+                });
+                (s, h, path.to_string(), query)
             };
 
-        let query = raw_query.map(|q| vault.scrub_query(&q, ts_sec).0);
-        let status = obj.get("status").and_then(|v| v.as_u64()).unwrap_or(200) as u16;
+        let (path, mut req_tokens) = vault.scrub_text(&path, ts_sec);
+        let query = raw_query.map(|query| {
+            let (clean, tokens) = vault.scrub_query(query.trim_start_matches('?'), ts_sec);
+            req_tokens.extend(tokens);
+            clean
+        });
         let status_text = obj
             .get("status_text")
             .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+            .unwrap_or("");
+        let (status_text, mut res_tokens) = vault.scrub_text(status_text, ts_sec);
         let protocol = obj
             .get("protocol")
             .and_then(|v| v.as_str())
             .unwrap_or("HTTP/1.1")
             .to_string();
 
-        let mut req_tokens = Vec::new();
-        let mut res_tokens = Vec::new();
         let req_headers = extract_headers(
             obj.get("req_headers")
                 .or_else(|| obj.get("request_headers")),
@@ -121,7 +141,7 @@ pub fn parse_jsonl(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
         let res_bytes = res_body_raw.as_ref().map(|s| s.len()).unwrap_or(0);
 
         let req_body_preview = req_body_raw.map(|b| {
-            let (clean, toks) = vault.scrub_body(&b, ts_sec);
+            let (clean, toks) = vault.scrub_request_body(&b, ts_sec);
             req_tokens.extend(toks);
             clean
         });

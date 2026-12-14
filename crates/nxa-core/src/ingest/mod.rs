@@ -61,6 +61,9 @@ fn detect_format_uncompressed(bytes: &[u8]) -> Result<CaptureFormat> {
         }
     }
     let trimmed = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
+    if trimmed.is_none() {
+        return Err(NxaError::EmptyCapture);
+    }
     if trimmed == Some(b'{') {
         if let Ok(text) = std::str::from_utf8(bytes) {
             let non_empty: Vec<&str> = text
@@ -92,11 +95,18 @@ pub fn parse_capture(bytes: &[u8]) -> Result<Capture> {
 
 pub fn parse_capture_with_vault(bytes: &[u8], vault: &mut SecretVault) -> Result<Capture> {
     let raw = maybe_gunzip(bytes)?;
-    match detect_format_uncompressed(&raw)? {
+    let capture = match detect_format_uncompressed(&raw)? {
         CaptureFormat::Har => har::parse_har(&raw, vault),
         CaptureFormat::Pcap => pcap::parse_pcap(&raw, false, vault),
         CaptureFormat::Pcapng => pcap::parse_pcap(&raw, true, vault),
         CaptureFormat::Jsonl => jsonl::parse_jsonl(&raw, vault),
         CaptureFormat::PlaywrightZip => zip::parse_playwright_zip(&raw, vault),
+    }?;
+    if capture.flows.is_empty()
+        && capture.dns_records.is_empty()
+        && capture.tls_handshakes.is_empty()
+    {
+        return Err(NxaError::EmptyCapture);
     }
+    Ok(capture)
 }
