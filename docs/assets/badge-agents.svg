@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 113 28" width="113" height="28" role="img" aria-labelledby="title desc">
+  <title id="title">AGENTS MCP</title>
+  <desc id="desc">AGENTS MCP</desc>
+
+  <path fill="#242d40" d="M0 0h64v28H0Z"/>
+  <path fill="#dce4f5" d="M64 0h49v28H64Z"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="750" letter-spacing="1" text-anchor="middle">
+    <text x="32.0" y="18" fill="#fff">AGENTS</text>
+    <text x="88.5" y="18" fill="#242d40">MCP</text>
+  </g>
+</svg>

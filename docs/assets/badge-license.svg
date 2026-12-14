@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 113 28" width="113" height="28" role="img" aria-labelledby="title desc">
+  <title id="title">LICENSE MIT</title>
+  <desc id="desc">LICENSE MIT</desc>
+
+  <path fill="#242d40" d="M0 0h69v28H0Z"/>
+  <path fill="#dce4f5" d="M69 0h44v28H69Z"/>
+  <g font-family="system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="10" font-weight="750" letter-spacing="1" text-anchor="middle">
+    <text x="34.5" y="18" fill="#fff">LICENSE</text>
+    <text x="91.0" y="18" fill="#242d40">MIT</text>
+  </g>
+</svg>

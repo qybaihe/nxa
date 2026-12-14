@@ -4,7 +4,7 @@
 
 <br />
 
-<img src="../assets/logo.png" alt="NXA Logo" width="88" />
+<img src="../assets/logo.svg" alt="NXA Logo" width="88" />
 
 # NXA: Network X-ray Anything
 
@@ -19,7 +19,7 @@ Công cụ điều tra mạng không giao diện & phân tích nguyên nhân g�
 <img src="../assets/nxa-vs-raw-showcase.svg" alt="NXA vs Raw Capture" width="1000" />
 
 <br />
-<img src="../assets/agent-ab-eval.svg" alt="Blind Subagent A/B Study (v1.2.0): 0 vs 7 secrets leaked, -19.4% tool calls" width="900" />
+<img src="../assets/agent-ab-eval.svg" alt="Historical blind agent study (v1.2.0): 43 vs 39 tool calls across six tasks per group" width="900" />
 
 > **v1.2.0:** `nxa hook` (`PreToolUse` shield), Playwright `trace.zip` + HAR `_webSocketMessages`, `nxa skills`, `nxa inspect @fN`, and [Empirical Blind-Agent A/B Study](../evals/empirical-agent-study.md).
 
