@@ -294,19 +294,31 @@
     </section>
 
     <section class="card" id="install">
-      <h2 style="margin-bottom:14px;">Install NXA CLI &amp; MCP Server</h2>
-      <div class="install-grid">
+      <h2 style="margin-bottom:14px;">1-Sentence Agent Onboarding &amp; Dual-Mode Install</h2>
+      <div class="install-box" style="margin-bottom:14px;border-color:rgba(56,189,248,0.45);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <strong>1-Sentence Prompt for Your AI Agent (Claude Code · Codex · Cursor · Antigravity)</strong>
+          <button type="button" class="btn secondary" id="copyAgentPromptBtn" style="padding:5px 10px;font-size:12px;" onclick="copyAgentPrompt()">Copy Prompt</button>
+        </div>
+        <code id="agentPromptText" style="white-space:pre-wrap;word-break:break-word;display:block;">Install and configure nxa for both MCP and Skill using https://qybaihe.github.io/nxa/llms.txt (curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup), then run nxa doctor --verify-handshake.</code>
+      </div>
+      <div class="tabs" style="margin-bottom:12px;display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn" id="installTabBoth" onclick="setInstallMode('both')" style="padding:6px 12px;font-size:13px;">MCP + Skill (--setup)</button>
+        <button type="button" class="btn secondary" id="installTabSkill" onclick="setInstallMode('skill')" style="padding:6px 12px;font-size:13px;">Skill Only (0 MCP tokens)</button>
+        <button type="button" class="btn secondary" id="installTabMcp" onclick="setInstallMode('mcp')" style="padding:6px 12px;font-size:13px;">MCP Only (--mcp)</button>
+      </div>
+      <div class="install-grid" id="installGrid">
         <div class="install-box">
-          <strong>macOS / Linux (1-line verified install)</strong>
-          <code>curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh</code>
+          <strong id="installUnixLabel">macOS / Linux (MCP + Skill + Handshake Verify)</strong>
+          <code id="installUnixCmd">curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup</code>
         </div>
         <div class="install-box">
-          <strong>Windows PowerShell (1-line verified install)</strong>
-          <code>irm https://qybaihe.github.io/nxa/install.ps1 | iex</code>
+          <strong id="installWinLabel">Windows PowerShell (MCP + Skill + Handshake Verify)</strong>
+          <code id="installWinCmd">$env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex</code>
         </div>
         <div class="install-box">
-          <strong>Claude Code / Cursor / Codex MCP Setup</strong>
-          <code>nxa setup --client claude</code>
+          <strong id="installAltLabel">Standalone Skill (skills.sh) or Verify</strong>
+          <code id="installAltCmd">npx skills add qybaihe/nxa</code>
         </div>
       </div>
     </section>
@@ -559,6 +571,61 @@
       e.preventDefault(); dz.classList.remove("dragover");
       if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
     });
+
+    function copyAgentPrompt() {
+      const text = document.getElementById("agentPromptText").textContent;
+      const btn = document.getElementById("copyAgentPromptBtn");
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          btn.textContent = "Copied!";
+          setTimeout(() => { btn.textContent = "Copy Prompt"; }, 1800);
+        });
+      }
+    }
+
+    function setInstallMode(mode) {
+      const modes = {
+        both: {
+          unixLabel: "macOS / Linux (MCP + Skill + Handshake Verify)",
+          unixCmd: "curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup",
+          winLabel: "Windows PowerShell (MCP + Skill + Handshake Verify)",
+          winCmd: '$env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex',
+          altLabel: "Standalone Skill (skills.sh)",
+          altCmd: "npx skills add qybaihe/nxa"
+        },
+        skill: {
+          unixLabel: "macOS / Linux (Skill Only — 0 MCP Schema Tokens)",
+          unixCmd: "curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --skill",
+          winLabel: "Windows PowerShell (Skill Only — 0 MCP Schema Tokens)",
+          winCmd: '$env:NXA_SETUP_ARGS="--skill"; irm https://qybaihe.github.io/nxa/install.ps1 | iex',
+          altLabel: "Or via skills.sh (self-bootstrapping SKILL.md)",
+          altCmd: "npx skills add qybaihe/nxa"
+        },
+        mcp: {
+          unixLabel: "macOS / Linux (MCP Only — 4 Tools, < 600 Tokens)",
+          unixCmd: "curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --mcp",
+          winLabel: "Windows PowerShell (MCP Only — 4 Tools, < 600 Tokens)",
+          winCmd: '$env:NXA_SETUP_ARGS="--mcp"; irm https://qybaihe.github.io/nxa/install.ps1 | iex',
+          altLabel: "Verify Live MCP Stdio Handshake",
+          altCmd: "nxa doctor --verify-handshake"
+        }
+      };
+      const m = modes[mode] || modes.both;
+      document.getElementById("installUnixLabel").textContent = m.unixLabel;
+      document.getElementById("installUnixCmd").textContent = m.unixCmd;
+      document.getElementById("installWinLabel").textContent = m.winLabel;
+      document.getElementById("installWinCmd").textContent = m.winCmd;
+      document.getElementById("installAltLabel").textContent = m.altLabel;
+      document.getElementById("installAltCmd").textContent = m.altCmd;
+      ["Both", "Skill", "Mcp"].forEach((k) => {
+        const el = document.getElementById("installTab" + k);
+        if (k.toLowerCase() === mode) {
+          el.classList.remove("secondary");
+        } else {
+          el.classList.add("secondary");
+        }
+      });
+    }
 
     init();
   </script>

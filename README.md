@@ -8,7 +8,7 @@
 
 Inspect HAR files, Playwright traces, and packet captures locally to find API errors in response bodies.
 
-[![Release v1.3.0](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
+[![Release v1.4.0](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.4.0) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
 
 **[Official Website](https://qybaihe.github.io/nxa/) · [WASM Playground](https://qybaihe.github.io/nxa/#playground)**
 
@@ -34,14 +34,25 @@ Both `POST /graphql` calls returned `200 OK`. The first command flags `SILENT_HT
 
 ### Install
 
-**One-line verified install** (SHA-256 fail-closed from GitHub Releases):
+**1-Sentence Prompt for Your AI Agent** (paste into Claude Code, Codex, Cursor, or Antigravity):
+
+```text
+Install and configure nxa for both MCP and Skill using https://qybaihe.github.io/nxa/llms.txt (curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup), then run nxa doctor --verify-handshake.
+```
+
+**1-Line Terminal Setup** (SHA-256 fail-closed from GitHub Releases):
 
 ```sh
-# macOS / Linux
-curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh
+# macOS / Linux — MCP + Skill + live handshake verify (default)
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup
+
+# Skill-only (0 MCP schema tokens) or MCP-only
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --skill
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --mcp
+npx skills add qybaihe/nxa
 
 # Windows (PowerShell)
-irm https://qybaihe.github.io/nxa/install.ps1 | iex
+$env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
 ```
 
 Or download a binary from [Releases](https://github.com/qybaihe/nxa/releases), or build from source with stable Rust and Cargo:

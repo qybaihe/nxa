@@ -12,6 +12,10 @@ use std::fs;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 
+pub const SKILL_RESOURCE_URI: &str = "nxa://skill/SKILL.md";
+pub const SKILL_MARKDOWN: &str = include_str!("../../../SKILL.md");
+pub const MCP_INSTRUCTIONS: &str = "Never read raw .har/.pcap/.pcapng/.jsonl/.gz or Playwright trace.zip files directly (wastes tokens and leaks secrets). Call critique first for @f<id> refs, causal chains, and file:line pointers; then use query, diff, or draw. Full playbook: read MCP resource nxa://skill/SKILL.md.";
+
 pub fn run_stdio_server() -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
@@ -59,8 +63,9 @@ pub fn handle_request(req: &Value) -> Option<Value> {
     let result = match method {
         "initialize" => Ok(json!({
             "protocolVersion": "2024-11-05",
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": "nxa-mcp", "version": env!("CARGO_PKG_VERSION") }
+            "capabilities": { "tools": {}, "resources": {} },
+            "serverInfo": { "name": "nxa-mcp", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": MCP_INSTRUCTIONS
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tool_schemas() })),
@@ -69,6 +74,33 @@ pub fn handle_request(req: &Value) -> Option<Value> {
             let name = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
             let args = params.get("arguments").unwrap_or(&Value::Null);
             call_tool(name, args)
+        }
+        "resources/list" => Ok(json!({
+            "resources": [
+                {
+                    "uri": SKILL_RESOURCE_URI,
+                    "name": "nxa Agent Skill",
+                    "description": "Complete zero-leak network forensics workflow and CLI/MCP playbook for nxa",
+                    "mimeType": "text/markdown"
+                }
+            ]
+        })),
+        "resources/read" => {
+            let params = req.get("params").unwrap_or(&Value::Null);
+            let uri = params.get("uri").and_then(|v| v.as_str()).unwrap_or("");
+            if uri == SKILL_RESOURCE_URI {
+                Ok(json!({
+                    "contents": [
+                        {
+                            "uri": SKILL_RESOURCE_URI,
+                            "mimeType": "text/markdown",
+                            "text": SKILL_MARKDOWN
+                        }
+                    ]
+                }))
+            } else {
+                Err((-32602, format!("Unknown resource URI: {uri}")))
+            }
         }
         _ => Err((-32601, format!("Method not found: {method}"))),
     };

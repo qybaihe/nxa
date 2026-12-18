@@ -1,26 +1,37 @@
-﻿# nxa Windows installer — verified SHA-256 binary installation from GitHub Releases
+﻿# nxa Windows installer — verified SHA-256 binary installation + 1-shot Agent MCP/Skill setup
 # Usage:
 #   irm https://qybaihe.github.io/nxa/install.ps1 | iex
-#   $env:NXA_VERSION="v1.3.0"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
+#   $env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
+#   $env:NXA_VERSION="v1.4.0"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
 
 param(
-    [switch]$Help
+    [switch]$Help,
+    [switch]$Setup,
+    [switch]$Skill,
+    [switch]$Mcp,
+    [switch]$WithHooks,
+    [switch]$Project,
+    [switch]$DryRun,
+    [switch]$Uninstall,
+    [string]$Client
 )
 
 $ErrorActionPreference = "Stop"
 
 if ($Help) {
     Write-Host @"
-nxa Windows installer — verified SHA-256 binary installation from GitHub Releases
+nxa Windows installer — verified SHA-256 binary installation + 1-shot Agent MCP/Skill setup
 
 Usage:
   irm https://qybaihe.github.io/nxa/install.ps1 | iex
-  .\install.ps1 [-Help]
+  `$env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
+  .\install.ps1 [-Setup] [-Skill] [-Mcp] [-Client <name>] [-WithHooks] [-Project] [-DryRun] [-Uninstall] [-Help]
 
 Environment variables:
-  NXA_VERSION            Release tag to install (default: latest, e.g. v1.3.0)
+  NXA_VERSION            Release tag to install (default: latest, e.g. v1.4.0)
   NXA_INSTALL_DIR        Destination directory (default: %LOCALAPPDATA%\nxa\bin)
   NXA_DOWNLOAD_BASE_URL  Override release download base URL
+  NXA_SETUP_ARGS         Optional setup flags (e.g. "--setup", "--skill", "--mcp --client claude")
 "@
     exit 0
 }
@@ -83,13 +94,45 @@ try {
 
     New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
     $BinSource = if (Test-Path (Join-Path $ExtractDir "nxa.exe")) { $ExtractDir } else { Join-Path $ExtractDir "nxa-$Target" }
-    Copy-Item (Join-Path $BinSource "nxa.exe") (Join-Path $InstallDir "nxa.exe") -Force
+    $NxaExe = Join-Path $InstallDir "nxa.exe"
+    Copy-Item (Join-Path $BinSource "nxa.exe") $NxaExe -Force
     if (Test-Path (Join-Path $BinSource "nxa-mcp.exe")) {
         Copy-Item (Join-Path $BinSource "nxa-mcp.exe") (Join-Path $InstallDir "nxa-mcp.exe") -Force
     }
 
-    Write-Host "Installed nxa to $InstallDir\nxa.exe"
-    & (Join-Path $InstallDir "nxa.exe") --version
+    Write-Host "Installed nxa to $NxaExe"
+    & $NxaExe --version
+
+    $SetupArgs = @()
+    $RunSetup = $false
+    $SkipDoctor = $false
+    if ($Setup) { $RunSetup = $true }
+    if ($Skill) { $RunSetup = $true; $SetupArgs += "--skill" }
+    if ($Mcp) { $RunSetup = $true; $SetupArgs += "--mcp" }
+    if ($WithHooks) { $RunSetup = $true; $SetupArgs += "--with-hooks" }
+    if ($Project) { $RunSetup = $true; $SetupArgs += "--project" }
+    if ($DryRun) { $RunSetup = $true; $SkipDoctor = $true; $SetupArgs += "--dry-run" }
+    if ($Uninstall) { $RunSetup = $true; $SkipDoctor = $true; $SetupArgs += "--uninstall" }
+    if ($Client) { $RunSetup = $true; $SetupArgs += @("--client", $Client) }
+
+    if ($env:NXA_SETUP_ARGS) {
+        $RunSetup = $true
+        foreach ($tok in ($env:NXA_SETUP_ARGS -split "\s+")) {
+            if ($tok -and $tok -ne "--setup") {
+                if ($tok -eq "--dry-run" -or $tok -eq "--uninstall") { $SkipDoctor = $true }
+                $SetupArgs += $tok
+            }
+        }
+    }
+
+    if ($RunSetup) {
+        Write-Host ""
+        & $NxaExe setup @SetupArgs
+        if (-not $SkipDoctor) {
+            Write-Host ""
+            & $NxaExe doctor --verify-handshake
+        }
+    }
 
     $PathParts = ($env:PATH -split ";") | ForEach-Object { $_.TrimEnd("\") }
     if ($PathParts -notcontains $InstallDir.TrimEnd("\")) {

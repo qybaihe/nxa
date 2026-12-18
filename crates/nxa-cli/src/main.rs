@@ -1,5 +1,6 @@
 mod hook;
 mod proxy;
+mod setup;
 mod skills;
 
 use nxa_core::{
@@ -34,12 +35,12 @@ fn main() {
         "curl" => cmd_curl(&args[1..]),
         "hook" => hook::cmd_hook(&args[1..]),
         "skills" => skills::cmd_skills(&args[1..]),
-        "setup" => cmd_setup(&args[1..]),
+        "setup" => setup::cmd_setup(&args[1..]),
         "capture" => cmd_capture(&args[1..]),
         "tap" => cmd_tap(&args[1..]),
         "mcp" => cmd_mcp(),
         "spec" => cmd_spec(&args[1..]),
-        "doctor" => cmd_doctor(),
+        "doctor" => setup::cmd_doctor(&args[1..]),
         other if looks_like_capture_arg(other) => cmd_critique(&args),
         other => {
             eprintln!("nxa: unknown subcommand '{other}'\n");
@@ -142,12 +143,12 @@ USAGE:
   nxa curl <@fN|#N|N> <file>
   nxa hook                                               (PreToolUse JSON shield on stdin)
   nxa skills [list | get core]                           (version-matched agent skill)
-  nxa setup [--client claude|cursor|codex|windsurf|vscode] [--with-hooks] [--dry-run]
+  nxa setup [--mode both|skill|mcp] [--skill|--mcp] [--client auto|claude|codex|cursor|windsurf|antigravity|gemini|vscode|agents|all] [--project] [--with-hooks] [--dry-run] [--uninstall]
   nxa capture --out <capture.har> [--critique] -- <command> [args...]
   nxa tap --upstream <http://127.0.0.1:PORT> [--env <VAR>] [--out <trace.har>] [--critique] -- <cmd> [args...]
   nxa mcp
   nxa spec [--gbnf]
-  nxa doctor"#,
+  nxa doctor [--verify-handshake] [--json]"#,
         env!("CARGO_PKG_VERSION")
     );
 }
@@ -733,62 +734,6 @@ fn cmd_spec(args: &[String]) -> i32 {
     0
 }
 
-fn cmd_doctor() -> i32 {
-    let version = env!("CARGO_PKG_VERSION");
-    let sample_har = br#"{"log":{"version":"1.2","entries":[{"startedDateTime":"2026-12-09T12:00:00.000Z","time":12.0,"request":{"method":"GET","url":"https://api.example.test/health","headers":[{"name":"Authorization","value":"Bearer sk_doctor_self_test_secret_123456"}],"bodySize":0},"response":{"status":200,"statusText":"OK","headers":[],"content":{"size":11,"text":"{\"ok\":true}"},"bodySize":11},"timings":{"wait":12}}]}}"#;
-
-    let cap = match parse_capture(sample_har) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("FAIL: core parser self-test: {e}");
-            return 1;
-        }
-    };
-    let report = critique(&cap, CritiqueFocus::All);
-    let text = format_critique(&report);
-    let vault_ok =
-        !text.contains("sk_doctor_self_test_secret_123456") && report.vault.total_redacted() >= 1;
-
-    let mcp_init = serde_json::json!({
-        "jsonrpc": "2.0",
-        "id": 1,
-        "method": "tools/list"
-    });
-    let mcp_resp = nxa_mcp::handle_request(&mcp_init);
-    let tool_count = mcp_resp
-        .as_ref()
-        .and_then(|r| r.pointer("/result/tools"))
-        .and_then(|v| v.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0);
-    let schema_bytes = serde_json::to_string(&nxa_mcp::tool_schemas())
-        .map(|s| s.len())
-        .unwrap_or(0);
-
-    println!("nxa doctor v{version}");
-    println!(
-        "  [OK] Core parser & critique self-test ({} flow, 0 anomalies)",
-        report.total_flows
-    );
-    println!(
-        "  [{}] Zero-Leak Vault self-test ({} secret redacted, 0 raw survivors)",
-        if vault_ok { "OK" } else { "FAIL" },
-        report.vault.total_redacted()
-    );
-    println!(
-        "  [{}] MCP stdio JSON-RPC self-test ({} tools, ~{} schema tokens)",
-        if tool_count == 4 { "OK" } else { "FAIL" },
-        tool_count,
-        schema_bytes / 4
-    );
-
-    if vault_ok && tool_count == 4 {
-        0
-    } else {
-        1
-    }
-}
-
 fn cmd_sanitize(args: &[String]) -> i32 {
     let mut input: Option<&str> = None;
     let mut out_path: Option<&str> = None;
@@ -871,139 +816,5 @@ fn cmd_curl(args: &[String]) -> i32 {
         return 1;
     };
     println!("{}", render_safe_curl(flow));
-    0
-}
-
-fn cmd_setup(args: &[String]) -> i32 {
-    let mut client = "claude".to_string();
-    let mut dry_run = false;
-    let mut with_hooks = false;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--client" => {
-                i += 1;
-                if let Some(c) = args.get(i) {
-                    client = c.to_ascii_lowercase();
-                }
-            }
-            "--dry-run" => dry_run = true,
-            "--with-hooks" => with_hooks = true,
-            other => {
-                eprintln!("Unknown argument: {other}");
-                return 2;
-            }
-        }
-        i += 1;
-    }
-
-    let home = env::var("HOME").unwrap_or_else(|_| ".".to_string());
-    let (label, config_path, snippet) = match client.as_str() {
-        "claude" => (
-            "Claude Code",
-            format!("{home}/.claude.json"),
-            serde_json::json!({
-                "mcpServers": {
-                    "nxa": { "command": "nxa", "args": ["mcp"] }
-                }
-            }),
-        ),
-        "cursor" => (
-            "Cursor",
-            format!("{home}/.cursor/mcp.json"),
-            serde_json::json!({
-                "mcpServers": {
-                    "nxa": { "command": "nxa", "args": ["mcp"] }
-                }
-            }),
-        ),
-        "codex" => (
-            "Codex CLI",
-            format!("{home}/.codex/config.toml"),
-            serde_json::json!({
-                "mcp_servers": {
-                    "nxa": { "command": "nxa", "args": ["mcp"] }
-                }
-            }),
-        ),
-        "windsurf" => (
-            "Windsurf",
-            format!("{home}/.codeium/windsurf/mcp_config.json"),
-            serde_json::json!({
-                "mcpServers": {
-                    "nxa": { "command": "nxa", "args": ["mcp"] }
-                }
-            }),
-        ),
-        "vscode" => (
-            "VS Code",
-            ".vscode/mcp.json".to_string(),
-            serde_json::json!({
-                "servers": {
-                    "nxa": { "type": "stdio", "command": "nxa", "args": ["mcp"] }
-                }
-            }),
-        ),
-        other => {
-            eprintln!(
-                "Unsupported client '{other}' (expected claude|cursor|codex|windsurf|vscode)"
-            );
-            return 2;
-        }
-    };
-
-    let mut snippet = snippet;
-    if with_hooks {
-        snippet["hooks"] = serde_json::json!({
-            "PreToolUse": [{
-                "matcher": "Read|View|Bash",
-                "hooks": [{
-                    "type": "command",
-                    "command": "nxa hook"
-                }]
-            }]
-        });
-    }
-    let pretty = serde_json::to_string_pretty(&snippet).unwrap_or_default();
-    if dry_run || client == "codex" {
-        println!("[nxa setup] Client: {label}");
-        println!("[nxa setup] Target: {config_path}");
-        if dry_run {
-            println!("[nxa setup] Dry-run (no files modified):\n{pretty}");
-        } else {
-            println!("[nxa setup] Add to {config_path}:\n\n[mcp_servers.nxa]\ncommand = \"nxa\"\nargs = [\"mcp\"]");
-        }
-        return 0;
-    }
-
-    let path = std::path::Path::new(&config_path);
-    if let Some(parent) = path.parent() {
-        if let Err(e) = fs::create_dir_all(parent) {
-            eprintln!("Failed to create directory {}: {e}", parent.display());
-            return 1;
-        }
-    }
-    let mut doc: serde_json::Value = if path.exists() {
-        fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_else(|| serde_json::json!({}))
-    } else {
-        serde_json::json!({})
-    };
-    let key = if client == "vscode" {
-        "servers"
-    } else {
-        "mcpServers"
-    };
-    if !doc.get(key).map(|v| v.is_object()).unwrap_or(false) {
-        doc[key] = serde_json::json!({});
-    }
-    doc[key]["nxa"] = snippet[key]["nxa"].clone();
-    if let Err(e) = fs::write(path, serde_json::to_string_pretty(&doc).unwrap_or(pretty)) {
-        eprintln!("Failed to write {config_path}: {e}");
-        return 1;
-    }
-    println!("[nxa setup] Configured {label} MCP server at {config_path}");
     0
 }
