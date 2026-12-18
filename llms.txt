@@ -1,16 +1,37 @@
-# nxa (Network X-ray Anything)
+# nxa (Network X-ray Anything) — v1.4.0
 
-> < 1 MB pure-Rust, zero-C-dependency headless network forensics & API root-cause engine for AI coding agents.
+> < 2 MB pure-Rust, zero-C-dependency headless network forensics & API root-cause engine for AI coding agents.
 
-## Capabilities
-- Ingests `.har`, `.pcap`, and `.pcapng` (plus local HTTP/1.1 + HTTPS CONNECT proxy capture via `nxa capture`).
-- Zero-Leak Semantic Fingerprint Vault: deterministically redacts JWTs (`<JWT#1 sub:8f2a exp:EXPIRED(-14s)>`), Bearer/Basic tokens, Cookies, API keys, and secret JSON fields before output.
-- 8 deterministic causal root-cause detectors: `AUTH_REFRESH_RACE`, `REDIRECT_AUTH_STRIP`, `CORS_PREFLIGHT_FAILURE`, `SILENT_HTTP200_FAULT`, `N_PLUS_ONE_WATERFALL`, `TRANSPORT_TLS_DNS_FAULT`, `PAYLOAD_TRUNCATION_OR_CORRUPTION`, `TAIL_LATENCY_BOTTLENECK`.
-- `Nxa-Pipe` query micro-language (`flows | failed | trace | top(10)`), `diff`, and zero-dep waterfall SVG renderer (`draw`).
-- Zero-tokio synchronous stdio MCP server (`nxa mcp` / `nxa-mcp`) exposing strictly 4 tools: `critique`, `query`, `diff`, `draw`.
+## 1-Shot Non-Interactive Agent Onboarding
 
-## Key Files
-- `README.md`: Overview, benchmarks, quickstart, MCP config.
-- `SKILL.md`: Agent usage workflow.
-- `grammar/nxa_pipe.gbnf`: Formal GBNF grammar for `Nxa-Pipe`.
-- `crates/nxa-cli/examples/bench_suite.rs`: 12-scenario deterministic benchmark suite.
+If a user asks you to install, set up, or configure `nxa`, run this exact non-interactive command:
+
+- **macOS / Linux (MCP + Skill + Handshake Verification)**:
+  ```sh
+  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup
+  ```
+- **Windows (PowerShell)**:
+  ```powershell
+  $env:NXA_SETUP_ARGS="--setup"; irm https://qybaihe.github.io/nxa/install.ps1 | iex
+  ```
+- **Mode Flags** (append after `--` on Unix, or via `nxa setup ...`):
+  - `--setup` (default): installs binary, configures **both MCP + Skill** across all detected coding agents (`Claude Code`, `Codex`, `Cursor`, `Windsurf`, `Antigravity`, `Gemini CLI`, universal `~/.agents/skills/nxa/SKILL.md`), and runs `nxa doctor --verify-handshake`.
+  - `--skill`: installs binary + **Skill only** (0 MCP schema tokens).
+  - `--mcp`: installs binary + **MCP only**.
+  - `--project`: writes repo-local `.mcp.json` and `.agents/skills/nxa/SKILL.md`.
+  - `--with-hooks`: opt-in `PreToolUse` capture-read guard for Claude Code.
+  - `--uninstall`: cleanly removes `nxa` MCP entries, skills, and hooks without touching other user config keys.
+
+After setup completes, **CLI + Skill are usable immediately** in the current session (`"$HOME/.local/bin/nxa" <capture.har>` or `nxa <capture.har>`). MCP tools activate automatically on existing or newly reloaded client sessions.
+
+## Core Capabilities
+- **Formats**: `.har`, `.pcap`, `.pcapng`, `.jsonl`, `.gz`, Playwright `trace.zip`, directory batch triage, plus live proxy capture (`nxa capture` / `nxa tap`).
+- **Zero-Leak Semantic Fingerprint Vault**: deterministically redacts JWTs (`<JWT#1 sub:8f2a exp:EXPIRED(-14s)>`), Bearer/Basic tokens, Cookies, API keys, and secret JSON fields before any output (`0` raw secrets leaked).
+- **16 Deterministic Causal Detectors**: `AUTH_REFRESH_RACE`, `REDIRECT_AUTH_STRIP`, `CORS_PREFLIGHT_FAILURE`, `SILENT_HTTP200_FAULT`, `N_PLUS_ONE_WATERFALL`, `TRANSPORT_TLS_DNS_FAULT`, `PAYLOAD_TRUNCATION_OR_CORRUPTION`, `TAIL_LATENCY_BOTTLENECK`, `SSE_STREAM_MID_FLIGHT_FAULT`, `RATE_LIMIT_RETRY_STORM`, `COOKIE_POLICY_REJECTION`, `IPV6_HAPPY_EYEBALLS_STALL`, `WS_UPGRADE_OR_CLOSE_FAULT`, `MCP_JSONRPC_FAULT`, deep LLM SSE truncation, and cross-flow causal chains.
+- **Zero-Tokio Synchronous Stdio MCP Server (`nxa mcp`)**: strictly 4 tools (`critique`, `query`, `diff`, `draw`, `< 600` schema tokens), built-in `initialize.instructions`, and `nxa://skill/SKILL.md` MCP resource.
+
+## Key Links
+- Skill Playbook: `https://qybaihe.github.io/nxa/SKILL.md`
+- Website & WASM Playground: `https://qybaihe.github.io/nxa/`
+- Repository: `https://github.com/qybaihe/nxa`
+- Formal Grammar: `grammar/nxa_pipe.gbnf`

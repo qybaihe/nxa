@@ -12,7 +12,7 @@
 
 Motor headless de análisis forense de red y causa raíz de API en Rust puro (753 KB, cero dependencias C) para agentes de IA. Procesa .har, .har.gz, .pcap, .pcapng y .jsonl con 12 detectores deterministas, 0 fugas de secretos y 99,31% de reducción de tokens (372.414 → 2.570) en 28/28 benchmarks.
 
-[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.4.0](https://img.shields.io/badge/Release-v1.4.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.4.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 Sitio Web Oficial y Playground WASM en Vivo](https://qybaihe.github.io/nxa/)**
 
@@ -29,9 +29,17 @@ Motor headless de análisis forense de red y causa raíz de API en Rust puro (75
 
 ## Inicio Rápido
 
+**1-Sentence Prompt for Your AI Agent** (Claude Code · Codex · Cursor · Antigravity):
+
+```text
+Install and configure nxa for both MCP and Skill using https://qybaihe.github.io/nxa/llms.txt (curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup), then run nxa doctor --verify-handshake.
+```
+
 ```sh
-# Install NXA v1.3.0 (753 KB pure-Rust binary)
-curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
+# Install NXA v1.4.0 (753 KB pure-Rust binary)
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup
+# Skill-only (0 MCP tokens): curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --skill  (or: npx skills add qybaihe/nxa)
+# MCP-only:                  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --mcp
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
 nxa critique trace.har.gz

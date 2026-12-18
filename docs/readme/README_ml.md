@@ -12,7 +12,7 @@
 
 AI ഏജന്റുകൾക്കായി Rust-ൽ നിർമ്മിച്ച 753 KB ഹെഡ്‌ലെസ് നെറ്റ്‌വർക്ക് ഫോറൻസിക്സ് & API റൂട്ട്-കോസ് എഞ്ചിൻ. .har, .har.gz, .pcap, .pcapng, .jsonl പിന്തുണ, 12 ഡിറ്റക്ടറുകൾ, 0 സീക്രട്ട് ലീക്ക്, 28/28 ബെഞ്ച്‌മാർക്കിൽ 99.63% ടോക്കൺ കുറവ് (698,339 → 2,575).
 
-[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.4.0](https://img.shields.io/badge/Release-v1.4.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.4.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 ഔദ്യോഗിക വെബ്‌സൈറ്റും ലൈവ് WASM പ്ലേഗ്രൗണ്ടും](https://qybaihe.github.io/nxa/)**
 
@@ -29,9 +29,17 @@ AI ഏജന്റുകൾക്കായി Rust-ൽ നിർമ്മിച�
 
 ## വേഗത്തിലുള്ള തുടക്കം
 
+**1-Sentence Prompt for Your AI Agent** (Claude Code · Codex · Cursor · Antigravity):
+
+```text
+Install and configure nxa for both MCP and Skill using https://qybaihe.github.io/nxa/llms.txt (curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup), then run nxa doctor --verify-handshake.
+```
+
 ```sh
-# Install NXA v1.3.0 (753 KB pure-Rust binary)
-curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
+# Install NXA v1.4.0 (753 KB pure-Rust binary)
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup
+# Skill-only (0 MCP tokens): curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --skill  (or: npx skills add qybaihe/nxa)
+# MCP-only:                  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --mcp
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)
 nxa critique trace.har.gz

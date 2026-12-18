@@ -7,15 +7,18 @@ VERSION="${NXA_VERSION:-latest}"
 
 usage() {
   cat <<'EOF'
-nxa installer — verified SHA-256 binary installation from GitHub Releases
+nxa installer — verified SHA-256 binary installation + 1-shot Agent MCP/Skill setup
 
 Usage:
   curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh
-  curl -fsSL https://qybaihe.github.io/nxa/install.sh | NXA_VERSION=v1.3.0 sh
-  sh install.sh [--help]
+  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --setup
+  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --skill
+  curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh -s -- --mcp
+  curl -fsSL https://qybaihe.github.io/nxa/install.sh | NXA_VERSION=v1.4.0 sh -s -- --setup
+  sh install.sh [--setup] [--skill|--mcp] [--client <name>] [--with-hooks] [--project] [--dry-run] [--uninstall] [--help]
 
 Environment variables:
-  NXA_VERSION            Release tag to install (default: latest, e.g. v1.3.0)
+  NXA_VERSION            Release tag to install (default: latest, e.g. v1.4.0)
   NXA_INSTALL_DIR        Destination directory (default: $HOME/.local/bin)
   NXA_DOWNLOAD_BASE_URL  Override release download base URL (for mirrors/offline tests)
   NXA_OS                 Override detected OS (Darwin | Linux)
@@ -23,17 +26,43 @@ Environment variables:
 EOF
 }
 
-for arg in "$@"; do
-  case "$arg" in
+RUN_SETUP=0
+SKIP_DOCTOR=0
+SETUP_ARGS=""
+
+while [ $# -gt 0 ]; do
+  case "$1" in
     -h|--help)
       usage
       exit 0
       ;;
+    --setup)
+      RUN_SETUP=1
+      ;;
+    --skill|--skill-only|--mcp|--mcp-only|--with-hooks|--project)
+      RUN_SETUP=1
+      SETUP_ARGS="${SETUP_ARGS} $1"
+      ;;
+    --dry-run|--uninstall)
+      RUN_SETUP=1
+      SKIP_DOCTOR=1
+      SETUP_ARGS="${SETUP_ARGS} $1"
+      ;;
+    --client|--mode)
+      if [ $# -lt 2 ]; then
+        echo "Missing value for $1" >&2
+        exit 2
+      fi
+      RUN_SETUP=1
+      SETUP_ARGS="${SETUP_ARGS} $1 $2"
+      shift
+      ;;
     *)
-      echo "Unknown option: $arg (use --help for usage)" >&2
+      echo "Unknown option: $1 (use --help for usage)" >&2
       exit 2
       ;;
   esac
+  shift
 done
 
 OS="${NXA_OS:-$(uname -s)}"
@@ -115,6 +144,16 @@ fi
 
 echo "Installed nxa to ${INSTALL_DIR}/nxa"
 "${INSTALL_DIR}/nxa" --version
+
+if [ "$RUN_SETUP" = "1" ]; then
+  echo ""
+  # shellcheck disable=SC2086
+  "${INSTALL_DIR}/nxa" setup ${SETUP_ARGS}
+  if [ "$SKIP_DOCTOR" = "0" ]; then
+    echo ""
+    "${INSTALL_DIR}/nxa" doctor --verify-handshake
+  fi
+fi
 
 case ":${PATH:-}:" in
   *":${INSTALL_DIR}:"*)
