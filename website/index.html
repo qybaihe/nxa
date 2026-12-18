@@ -90,12 +90,14 @@
     }
     .install-grid {
       display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 14px;
+      min-width: 0; max-width: 100%;
     }
-    .install-box { min-width: 0; }
+    .install-box { min-width: 0; max-width: 100%; }
     .install-box code {
       display: block; background: #060911; border: 1px solid var(--border);
       padding: 12px; border-radius: 8px; font-size: 0.82rem; color: var(--green);
-      overflow-x: auto; max-width: 100%; margin-top: 6px;
+      overflow-x: auto; max-width: 100%; min-width: 0; margin-top: 6px;
+      overflow-wrap: anywhere; word-break: break-word;
     }
     @media (max-width: 480px) {
       .container { padding: 18px 12px 48px; }
@@ -133,7 +135,7 @@
     <header>
       <div class="brand">
         <img src="./logo.svg" alt="NXA Logo" />
-        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.3.0</span></span>
+        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.4.0</span></span>
       </div>
       <nav class="nav">
         <a href="#playground">WASM Playground</a>

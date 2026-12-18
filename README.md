@@ -188,7 +188,7 @@ The sizes and benchmark figures below reflect the historical v1.2.0 comparison.
 
 ## Benchmark: 20 Targets
 
-This table records the historical 20-scenario benchmark. The current `v1.3.0` suite covers **32 synthetic scenarios** (`32/32` recall, `99.45%` token reduction, `0` raw secrets leaked) — run it locally with `cargo run --release -p nxa-cli --example bench_suite`.
+This table records the historical 20-scenario benchmark. The current `v1.4.0` suite covers **32 synthetic scenarios** (`32/32` recall, `99.45%` token reduction, `0` raw secrets leaked) — run it locally with `cargo run --release -p nxa-cli --example bench_suite`.
 
 | # | Scenario | Format | Latency | Raw Tokens | NXA Tokens | Reduction | Recall |
 | --- | --- | --- | ---: | ---: | ---: | ---: | :---: |
