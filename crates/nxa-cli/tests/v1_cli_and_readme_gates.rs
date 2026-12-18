@@ -342,3 +342,116 @@ fn gate_plugin_manifests_are_valid_v1_json() {
     }
     assert!(root.join(".agents/skills/nxa/SKILL.md").exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn gate_install_sh_help_checksum_success_and_mismatch_rejection() {
+    let root = repo_root();
+    let script = root.join("install.sh");
+    assert!(script.exists());
+    assert!(root.join("install.ps1").exists());
+
+    // 1. --help exits 0
+    let help = Command::new("sh")
+        .arg(&script)
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("NXA_VERSION"));
+
+    // Build a local fake release archive + SHA256SUMS.txt
+    let tmp = std::env::temp_dir().join(format!("nxa_install_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let target = "x86_64-unknown-linux-musl";
+    let archive_name = format!("nxa-{target}.tar.gz");
+    let stage = tmp.join("stage").join(format!("nxa-{target}"));
+    let server_dir = tmp.join("release");
+    let install_dir = tmp.join("bin");
+    fs::create_dir_all(&stage).unwrap();
+    fs::create_dir_all(&server_dir).unwrap();
+
+    let fake_bin = stage.join("nxa");
+    fs::write(&fake_bin, "#!/bin/sh\necho 'nxa 1.3.0-test'\n").unwrap();
+    Command::new("chmod")
+        .args(["+x", fake_bin.to_str().unwrap()])
+        .status()
+        .unwrap();
+
+    let archive_path = server_dir.join(&archive_name);
+    let tar_status = Command::new("tar")
+        .args([
+            "-czf",
+            archive_path.to_str().unwrap(),
+            "-C",
+            tmp.join("stage").to_str().unwrap(),
+            &format!("nxa-{target}"),
+        ])
+        .status()
+        .unwrap();
+    assert!(tar_status.success());
+
+    let sha_out = Command::new("sh")
+        .args([
+            "-c",
+            &format!(
+                "if command -v sha256sum >/dev/null 2>&1; then sha256sum '{}'; else shasum -a 256 '{}'; fi",
+                archive_path.display(),
+                archive_path.display()
+            ),
+        ])
+        .output()
+        .unwrap();
+    assert!(sha_out.status.success());
+    let digest = String::from_utf8_lossy(&sha_out.stdout)
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .to_string();
+    let sums_path = server_dir.join("SHA256SUMS.txt");
+    fs::write(&sums_path, format!("{digest}  {archive_name}\n")).unwrap();
+
+    let base_url = format!("file://{}", server_dir.display());
+
+    // 2. Valid checksum installs and prints version
+    let ok = Command::new("sh")
+        .arg(&script)
+        .env("NXA_DOWNLOAD_BASE_URL", &base_url)
+        .env("NXA_INSTALL_DIR", &install_dir)
+        .env("NXA_OS", "Linux")
+        .env("NXA_ARCH", "x86_64")
+        .output()
+        .unwrap();
+    assert!(
+        ok.status.success(),
+        "install.sh failed: {}",
+        String::from_utf8_lossy(&ok.stderr)
+    );
+    let ok_out = String::from_utf8_lossy(&ok.stdout);
+    assert!(ok_out.contains("Verified SHA-256:"));
+    assert!(ok_out.contains("nxa 1.3.0-test"));
+    assert!(install_dir.join("nxa").exists());
+
+    // 3. Mismatched checksum fails closed
+    let bad_install_dir = tmp.join("bad_bin");
+    fs::write(
+        &sums_path,
+        format!(
+            "0000000000000000000000000000000000000000000000000000000000000000  {archive_name}\n"
+        ),
+    )
+    .unwrap();
+    let bad = Command::new("sh")
+        .arg(&script)
+        .env("NXA_DOWNLOAD_BASE_URL", &base_url)
+        .env("NXA_INSTALL_DIR", &bad_install_dir)
+        .env("NXA_OS", "Linux")
+        .env("NXA_ARCH", "x86_64")
+        .output()
+        .unwrap();
+    assert!(!bad.status.success());
+    assert!(String::from_utf8_lossy(&bad.stderr).contains("SHA-256 verification failed"));
+    assert!(!bad_install_dir.join("nxa").exists());
+
+    let _ = fs::remove_dir_all(&tmp);
+}

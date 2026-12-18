@@ -12,7 +12,7 @@
 
 محرك تحليل شبكات وتشخيص أسباب أعطال واجهات API بلغة Rust الخالصة (753 كيلوبايت، بدون اعتماديات C) مصمم لوكلاء الذكاء الاصطناعي. يدعم .har و .har.gz و .pcap و .pcapng و .jsonl مع 12 كاشفاً حتمياً، و0 تسريب للأسرار، وضغط 99.63% للتوكنات (698,339 ← 2,575) عبر 28/28 اختباراً.
 
-[![Release v1.2.1](https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 الموقع الرسمي وبيئة تجربة WASM المباشرة](https://qybaihe.github.io/nxa/)**
 
@@ -34,7 +34,7 @@
 <div dir="ltr">
 
 ```sh
-# Install NXA v1.2.1 (753 KB pure-Rust binary)
+# Install NXA v1.3.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)

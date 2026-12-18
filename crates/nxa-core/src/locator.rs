@@ -96,7 +96,7 @@ fn signal_tokens(
             }
         }
 
-        // 2. Non-standard request headers (e.g., X-Workspace-Slug)
+        // 2. Non-standard request headers (e.g., X-Workspace-Slug, X-Tenant-Id)
         for h in &f.req_headers {
             let lower = h.name.to_ascii_lowercase();
             if lower.starts_with("x-")
@@ -109,7 +109,7 @@ fn signal_tokens(
                         | "x-powered-by"
                 )
             {
-                add_token(&h.name, 13);
+                add_token(&h.name, 15);
             }
         }
 
@@ -138,7 +138,32 @@ fn signal_tokens(
                     }
                 }
                 if let Some(op) = val.get("operationName").and_then(|v| v.as_str()) {
-                    add_token(op, 12);
+                    add_token(op, 15);
+                }
+                if let Some(q) = val.get("query").and_then(|v| v.as_str()) {
+                    for prefix in ["query ", "mutation ", "subscription "] {
+                        if let Some(rest) = q.trim_start().strip_prefix(prefix) {
+                            let op_name: String = rest
+                                .chars()
+                                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+                                .collect();
+                            if op_name.len() >= 4 {
+                                add_token(&op_name, 14);
+                            }
+                        }
+                    }
+                }
+                if val.get("jsonrpc").and_then(|v| v.as_str()) == Some("2.0") {
+                    if let Some(method) = val.get("method").and_then(|v| v.as_str()) {
+                        if method == "tools/call" {
+                            if let Some(tool) = val.pointer("/params/name").and_then(|v| v.as_str())
+                            {
+                                add_token(tool, 16);
+                            }
+                        } else {
+                            add_token(method, 14);
+                        }
+                    }
                 }
                 if let Some(errs) = val.get("errors").and_then(|v| v.as_array()) {
                     for err in errs {
@@ -210,6 +235,7 @@ fn is_upper_snake_code(s: &str) -> bool {
                 | "CONTENT_TYPE_BODY_MISMATCH"
                 | "SCHEMA_VALIDATION_REJECT"
                 | "REDIRECT_LOOP_OR_PROTO_MISMATCH"
+                | "MCP_JSONRPC_FAULT"
         )
 }
 

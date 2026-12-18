@@ -229,6 +229,23 @@ pub fn eval_query(capture: &Capture, expr: &str) -> Result<QueryOutput> {
             if let Some(first) = flows.first() {
                 out.push_str(&format!("Drill down: nxa inspect @f{} <file>\n", first.id));
             }
+            if pipe.stages.iter().any(|s| matches!(s, Stage::Trace)) {
+                let matched_set: HashSet<usize> = ids.iter().copied().collect();
+                let links: Vec<_> = nxa_core::critique::build_causal_links(&capture.flows)
+                    .into_iter()
+                    .filter(|l| {
+                        matched_set.contains(&l.upstream_flow_id)
+                            || matched_set.contains(&l.downstream_flow_id)
+                    })
+                    .take(5)
+                    .collect();
+                if !links.is_empty() {
+                    out.push_str("\nCausal links:\n");
+                    for link in links {
+                        out.push_str(&format!("  {} ({})\n", link.summary, link.reason));
+                    }
+                }
+            }
             Ok(QueryOutput {
                 text: out,
                 matched_flow_ids: ids,
@@ -261,9 +278,17 @@ fn apply_stages<'a>(capture: &'a Capture, flows: &mut Vec<&'a Flow>, stages: &[S
             }),
             Stage::Slow(ms) => flows.retain(|f| f.duration_ms >= *ms),
             Stage::Trace => {
-                // Expand matched flows to include causally linked DNS, redirect, and auth-refresh neighbors
+                // Expand matched flows to include causally linked DNS, redirect, auth-refresh, and token/cookie/trace neighbors
                 let seed_ids: HashSet<usize> = flows.iter().map(|f| f.id).collect();
                 let mut expanded: HashSet<usize> = seed_ids.clone();
+                for link in nxa_core::critique::build_causal_links(&capture.flows) {
+                    if seed_ids.contains(&link.upstream_flow_id)
+                        || seed_ids.contains(&link.downstream_flow_id)
+                    {
+                        expanded.insert(link.upstream_flow_id);
+                        expanded.insert(link.downstream_flow_id);
+                    }
+                }
                 for seed in flows.iter() {
                     for cand in &capture.flows {
                         if expanded.contains(&cand.id) {

@@ -243,18 +243,47 @@ impl Flow {
                 return true;
             }
         }
-        self.status == 200
-            && self
-                .res_body_preview
-                .as_deref()
-                .and_then(|body| serde_json::from_str(body).ok())
-                .as_ref()
-                .is_some_and(json_has_error)
+        if self.status != 200 {
+            return false;
+        }
+        let Some(body) = self.res_body_preview.as_deref() else {
+            return false;
+        };
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(body) {
+            if json_has_error(&val) {
+                return true;
+            }
+        }
+        if self
+            .res_header("content-type")
+            .is_some_and(|ct| ct.to_ascii_lowercase().contains("text/event-stream"))
+        {
+            for line in body.lines() {
+                let trimmed = line.trim();
+                if let Some(rest) = trimmed
+                    .strip_prefix("data:")
+                    .or_else(|| trimmed.strip_prefix("DATA:"))
+                {
+                    let payload = rest.trim();
+                    if payload.starts_with('{') || payload.starts_with('[') {
+                        if let Ok(val) = serde_json::from_str::<serde_json::Value>(payload) {
+                            if json_has_error(&val) {
+                                return true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        false
     }
 }
 
 pub(crate) fn json_has_error(value: &serde_json::Value) -> bool {
     use serde_json::Value;
+    if let Some(arr) = value.as_array() {
+        return arr.iter().any(json_has_error);
+    }
     value
         .get("errors")
         .and_then(Value::as_array)
@@ -267,6 +296,7 @@ pub(crate) fn json_has_error(value: &serde_json::Value) -> bool {
             Value::Array(entries) => !entries.is_empty(),
             Value::Object(fields) => !fields.is_empty(),
         })
+        || value.pointer("/result/isError").and_then(Value::as_bool) == Some(true)
         || ["success", "ok"]
             .iter()
             .any(|key| value.get(key).and_then(Value::as_bool) == Some(false))
@@ -333,6 +363,7 @@ pub enum AnomalyKind {
     ContentTypeBodyMismatch,
     SchemaValidationReject,
     RedirectLoopOrProtoMismatch,
+    McpJsonrpcFault,
 }
 
 impl AnomalyKind {
@@ -353,6 +384,7 @@ impl AnomalyKind {
             Self::ContentTypeBodyMismatch => "CONTENT_TYPE_BODY_MISMATCH",
             Self::SchemaValidationReject => "SCHEMA_VALIDATION_REJECT",
             Self::RedirectLoopOrProtoMismatch => "REDIRECT_LOOP_OR_PROTO_MISMATCH",
+            Self::McpJsonrpcFault => "MCP_JSONRPC_FAULT",
         }
     }
 
@@ -384,6 +416,7 @@ impl AnomalyKind {
                     | Self::ContentTypeBodyMismatch
                     | Self::SchemaValidationReject
                     | Self::RedirectLoopOrProtoMismatch
+                    | Self::McpJsonrpcFault
             ),
         }
     }
@@ -464,6 +497,14 @@ pub struct FailureObservation {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CausalLink {
+    pub upstream_flow_id: usize,
+    pub downstream_flow_id: usize,
+    pub reason: String,
+    pub summary: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CritiqueReport {
     pub total_flows: usize,
     pub failed_flows: usize,
@@ -476,6 +517,8 @@ pub struct CritiqueReport {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub filtered_out: bool,
     pub vault: VaultSummary,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub causal_chains: Vec<CausalLink>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub code_pointers: Vec<CodePointer>,
 }

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>NXA — Network X-ray Anything | Live WASM Playground</title>
-  <meta name="description" content="Pure-Rust headless network forensics & API root-cause engine for AI agents. 15 causal detectors, Zero-Leak Vault, 99.3% token reduction. Runs 100% locally in WebAssembly." />
+  <meta name="description" content="Pure-Rust headless network forensics & API root-cause engine for AI agents. 16 causal detectors, Zero-Leak Vault, 99.45% token reduction. Runs 100% locally in WebAssembly." />
   <link rel="icon" type="image/svg+xml" href="./logo.svg" />
   <style>
     :root {
@@ -126,14 +126,14 @@
     <header>
       <div class="brand">
         <img src="./logo.svg" alt="NXA Logo" />
-        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.2.1</span></span>
+        <span>NXA <span style="color:var(--cyan);font-weight:500;">v1.3.0</span></span>
       </div>
       <nav class="nav">
         <a href="#playground">WASM Playground</a>
         <a href="#comparison">Comparison</a>
         <a href="#vault">Zero-Leak Vault</a>
-        <a href="#detectors">12 Detectors</a>
-        <a href="#benchmarks">20 Benchmarks</a>
+        <a href="#detectors">16 Detectors</a>
+        <a href="#benchmarks">Benchmarks</a>
         <a href="#install">Install</a>
         <a href="https://github.com/qybaihe/nxa">GitHub</a>
       </nav>
@@ -153,6 +153,8 @@
 
       <div class="presets">
         <button class="active" data-preset="oauth">OAuth Refresh Race</button>
+        <button data-preset="mcp">MCP Streamable HTTP isError</button>
+        <button data-preset="llm_trunc">OpenAI SSE Tool-Call Truncation</button>
         <button data-preset="sse">SSE Mid-Stream LLM Error</button>
         <button data-preset="cors">CORS Preflight Drop</button>
         <button data-preset="rate">Rate-Limit Retry Storm</button>
@@ -250,10 +252,10 @@
 
     <section class="card" id="detectors">
       <div class="card-header">
-        <h2>15 Deterministic Root-Cause Detectors</h2>
+        <h2>16 Deterministic Root-Cause Detectors</h2>
         <span class="badge">&lt; 1 ms Causal Engine</span>
       </div>
-      <img class="svg-chart" src="./detectors-12-grid.svg" alt="15 Deterministic Root-Cause Detectors Bento Grid" loading="lazy" />
+      <img class="svg-chart" src="./detectors-12-grid.svg" alt="16 Deterministic Root-Cause Detectors Bento Grid" loading="lazy" />
     </section>
 
     <section class="card" id="benchmarks">
@@ -288,16 +290,16 @@
       <h2 style="margin-bottom:14px;">Install NXA CLI &amp; MCP Server</h2>
       <div class="install-grid">
         <div class="install-box">
-          <strong>macOS / Linux (1-line installer)</strong>
-          <code>curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh</code>
+          <strong>macOS / Linux (1-line verified install)</strong>
+          <code>curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh</code>
+        </div>
+        <div class="install-box">
+          <strong>Windows PowerShell (1-line verified install)</strong>
+          <code>irm https://qybaihe.github.io/nxa/install.ps1 | iex</code>
         </div>
         <div class="install-box">
           <strong>Claude Code / Cursor / Codex MCP Setup</strong>
           <code>nxa setup --client claude</code>
-        </div>
-        <div class="install-box">
-          <strong>Claude Plugin Marketplace</strong>
-          <code>claude plugin marketplace add qybaihe/nxa</code>
         </div>
       </div>
     </section>
@@ -335,6 +337,55 @@
               timings: { wait: 65 }
             }
           ]
+        }
+      }),
+      mcp: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [{
+            startedDateTime: "2026-12-18T12:00:00.000Z",
+            time: 44,
+            request: {
+              method: "POST",
+              url: "https://mcp.acme.test/mcp",
+              headers: [
+                { name: "Authorization", value: "Bearer sk_live_demo_mcp_secret_8899" },
+                { name: "X-Tenant-Id", value: "acme-staging" }
+              ],
+              postData: { text: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"query_database","arguments":{"sql":"SELECT count(*) FROM invoices"}}}' }
+            },
+            response: {
+              status: 200,
+              statusText: "OK",
+              headers: [{ name: "Content-Type", value: "text/event-stream" }],
+              content: { size: 175, text: 'event: message\ndata: {"jsonrpc":"2.0","id":7,"result":{"isError":true,"content":[{"type":"text","text":"TENANT_MISMATCH: expected acme-prod"}]}}\n\n' }
+            },
+            timings: { wait: 44 }
+          }]
+        }
+      }),
+      llm_trunc: JSON.stringify({
+        log: {
+          version: "1.2",
+          entries: [{
+            startedDateTime: "2026-12-18T12:00:01.000Z",
+            time: 140,
+            request: {
+              method: "POST",
+              url: "https://api.openai.test/v1/chat/completions",
+              headers: [{ name: "Authorization", value: "Bearer sk_live_demo_openai_7766" }]
+            },
+            response: {
+              status: 200,
+              statusText: "OK",
+              headers: [{ name: "Content-Type", value: "text/event-stream" }],
+              content: {
+                size: 260,
+                text: 'data: {"id":"chatcmpl-9","object":"chat.completion.chunk","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"name":"create_pr","arguments":"{\\"title\\":\\"Fix billing"}}]},"finish_reason":null}]}\n\ndata: {"id":"chatcmpl-9","object":"chat.completion.chunk","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}\n\ndata: [DONE]\n\n'
+              }
+            },
+            timings: { wait: 140 }
+          }]
         }
       }),
       sse: JSON.stringify({
