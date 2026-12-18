@@ -12,7 +12,7 @@
 
 僅 753 KB 的純 Rust、零 C 依賴無頭網路鑑識與 API 根因分析引擎，專為 AI 程式設計 Agent 打造。支援 .har / .har.gz / .pcap / .pcapng / .jsonl，內建 12 個確定性因果偵測器與零外洩憑證保險庫（0 明文外洩），在 28/28 基準測試中將 698,339 原始 Token 壓縮至 2,575 Token（99.63% 壓縮率）。
 
-[![Release v1.2.1](https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 官方網站與線上 WASM 演練場](https://qybaihe.github.io/nxa/)**
 
@@ -30,7 +30,7 @@
 ## 快速開始
 
 ```sh
-# Install NXA v1.2.1 (753 KB pure-Rust binary)
+# Install NXA v1.3.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)

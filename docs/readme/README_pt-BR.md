@@ -12,7 +12,7 @@
 
 Motor headless de perícia de rede e causa raiz de API em Rust puro (753 KB, zero dependências C) para agentes de IA. Processa .har, .har.gz, .pcap, .pcapng e .jsonl com 12 detectores determinísticos, 0 vazamentos de segredos e redução de 99,31% nos tokens (372.414 → 2.570) em 28/28 benchmarks.
 
-[![Release v1.2.1](https://img.shields.io/badge/Release-v1.2.1-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
+[![Release v1.3.0](https://img.shields.io/badge/Release-v1.3.0-0ea5e9?style=for-the-badge&logo=github&logoColor=white)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Binary Size](https://img.shields.io/badge/Pure_Rust-753_KB-0284c7?style=for-the-badge&logo=rust&logoColor=white)](../../README.md#benchmark-20-targets) [![WASM Playground](https://img.shields.io/badge/WASM-Live_Playground-1d4ed8?style=for-the-badge&logo=webassembly&logoColor=white)](https://qybaihe.github.io/nxa/) [![Zero-Leak Vault](https://img.shields.io/badge/Vault-0_Plaintext_Survivors-10b981?style=for-the-badge)](../../README.md#evidence-and-limits) [![Benchmarks](https://img.shields.io/badge/Benchmarks-24%2F24_Recall-38bdf8?style=for-the-badge)](../../README.md#benchmark-20-targets) [![MIT License](https://img.shields.io/badge/License-MIT-38bdf8?style=for-the-badge)](../../LICENSE)
 
 **[🌐 Site Oficial e Playground WASM ao Vivo](https://qybaihe.github.io/nxa/)**
 
@@ -30,7 +30,7 @@ Motor headless de perícia de rede e causa raiz de API em Rust puro (753 KB, zer
 ## Início Rápido
 
 ```sh
-# Install NXA v1.2.1 (753 KB pure-Rust binary)
+# Install NXA v1.3.0 (753 KB pure-Rust binary)
 curl -fsSL https://raw.githubusercontent.com/qybaihe/nxa/main/install.sh | sh
 
 # 1-second zero-leak root-cause autopsy (.har / .har.gz / .pcap / .pcapng / .jsonl)

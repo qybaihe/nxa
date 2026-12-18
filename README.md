@@ -8,7 +8,7 @@
 
 Inspect HAR files, Playwright traces, and packet captures locally to find API errors in response bodies.
 
-[![Release v1.2.1](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
+[![Release v1.3.0](docs/assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Engine: Pure Rust](docs/assets/badge-engine.svg)](#your-own-capture) [![Agents: MCP](docs/assets/badge-agents.svg)](#agent-setup) [![License: MIT](docs/assets/badge-license.svg)](LICENSE)
 
 **[Official Website](https://qybaihe.github.io/nxa/) · [WASM Playground](https://qybaihe.github.io/nxa/#playground)**
 
@@ -34,7 +34,17 @@ Both `POST /graphql` calls returned `200 OK`. The first command flags `SILENT_HT
 
 ### Install
 
-Put the `nxa` binary from [Releases](https://github.com/qybaihe/nxa/releases) on your `PATH`, or install from the repository root with stable Rust and Cargo:
+**One-line verified install** (SHA-256 fail-closed from GitHub Releases):
+
+```sh
+# macOS / Linux
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh
+
+# Windows (PowerShell)
+irm https://qybaihe.github.io/nxa/install.ps1 | iex
+```
+
+Or download a binary from [Releases](https://github.com/qybaihe/nxa/releases), or build from source with stable Rust and Cargo:
 
 ```sh
 cargo install --locked --path crates/nxa-cli
@@ -63,7 +73,7 @@ flowchart LR
     SCRUB["JWT Decode + Hash + Expiry Delta\nBearer / Basic / Cookie / JSON / Form Scrub"]
   end
   subgraph CORE["3. Causal Forensics Engine"]
-    DET["15 Root-Cause Detectors"]
+    DET["16 Root-Cause Detectors + Causal Chains"]
     PIPE["Nxa-Pipe Query, group_by & Trace"]
     DIFF["Path-Normalized Diff"]
     SVG["Zero-Dep Waterfall SVG & Sanitize/Curl"]
@@ -155,19 +165,19 @@ The sizes and benchmark figures below reflect the historical v1.2.0 comparison.
 
 <br />
 
-| Layer | Supported Formats & Signals | Deterministic Detectors (12 Total) |
+| Layer | Supported Formats & Signals | Deterministic Detectors (16 Total) |
 | --- | --- | --- |
 | **L2 / L3** | Ethernet II, 802.1Q VLAN, Linux SLL, BSD Loopback/Null, Raw IP; IPv4 & IPv6 | Multi-interface `.pcap` (LE/BE/ns) & `.pcapng`, `HAPPY_EYEBALLS_IPV6_FALLBACK_STALL` |
 | **L4 TCP** | Bidirectional stream reassembly (out-of-order, overlap, byte-split), SYN RTT | `TRANSPORT_TLS_DNS_FAULT` (SYN timeout, `RST`, zero-window) |
 | **DNS** | UDP/53 query/response matching, compression chains + loop anti-DoS, `A`/`AAAA`/`CNAME`/`HTTPS` | `TRANSPORT_TLS_DNS_FAULT` (`NXDOMAIN`, `SERVFAIL`, `REFUSED`) |
 | **TLS** | `ClientHello` (`SNI`, `ALPN`, `supported_versions`), `ServerHello`, `Alert` records | `TRANSPORT_TLS_DNS_FAULT` (`handshake_failure`, `unknown_ca`, `certificate_expired`) |
-| **HTTP / gRPC / WS / SSE** | `.har`, `.har.gz`, `.jsonl`, HTTP/1.x keep-alive/chunked/`gzip`/`deflate`, `h2c`, WebSocket `101`, `text/event-stream` | `AUTH_REFRESH_RACE`, `REDIRECT_AUTH_STRIP`, `COOKIE_POLICY_REJECTION`, `CORS_PREFLIGHT_FAILURE`, `SILENT_HTTP200_FAULT`, `SSE_STREAM_MID_FLIGHT_FAULT`, `RATE_LIMIT_RETRY_STORM`, `N_PLUS_ONE_WATERFALL`, `PAYLOAD_TRUNCATION_OR_CORRUPTION`, `TAIL_LATENCY_BOTTLENECK` |
+| **HTTP / gRPC / WS / SSE / MCP** | `.har`, `.har.gz`, `.jsonl`, Playwright `trace.zip`, HTTP/1.x, `h2c`, WebSocket `101`, `text/event-stream`, JSON-RPC 2.0 & Streamable HTTP MCP | `AUTH_REFRESH_RACE`, `REDIRECT_AUTH_STRIP`, `COOKIE_POLICY_REJECTION`, `CORS_PREFLIGHT_FAILURE`, `SILENT_HTTP200_FAULT`, `MCP_JSONRPC_FAULT`, `SSE_STREAM_MID_FLIGHT_FAULT` (Anthropic/OpenAI tool-call truncation), `RATE_LIMIT_RETRY_STORM`, `N_PLUS_ONE_WATERFALL`, `PAYLOAD_TRUNCATION_OR_CORRUPTION`, `TAIL_LATENCY_BOTTLENECK`, `CONTENT_TYPE_BODY_MISMATCH`, `SCHEMA_VALIDATION_REJECT`, `REDIRECT_LOOP_OR_PROTO_MISMATCH`, plus cross-flow causal chains |
 
 ---
 
 ## Benchmark: 20 Targets
 
-This table records the historical 20-scenario benchmark. Run the current suite with `cargo run --release -p nxa-cli --example bench_suite`.
+This table records the historical 20-scenario benchmark. The current `v1.3.0` suite covers **32 synthetic scenarios** (`32/32` recall, `99.45%` token reduction, `0` raw secrets leaked) — run it locally with `cargo run --release -p nxa-cli --example bench_suite`.
 
 | # | Scenario | Format | Latency | Raw Tokens | NXA Tokens | Reduction | Recall |
 | --- | --- | --- | ---: | ---: | ---: | ---: | :---: |

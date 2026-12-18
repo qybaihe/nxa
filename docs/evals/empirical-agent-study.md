@@ -26,8 +26,16 @@ To measure real-world agentic task velocity (not just read-only capture diagnosi
 | **6. Noisy `.har` OAuth Race** | PASS · 7 calls · **Raw wire secret leaked** | PASS · **6 calls** · **0 wire secrets** | **-14.3% calls, 0 leaks** |
 | **TOTAL (6 E2E Code-Fix Repos)** | **6/6 PASS · 43 calls · 4/6 leaked wire secrets** | **6/6 PASS · 39 calls (-9.3%) · 0 wire secrets leaked** | **0 wire secret leaks** |
 
-## Deterministic 28-Target Benchmark Suite (`bench_suite.rs`)
-- **Recall**: `28 / 28` (`100%`) across all 15 detectors (HAR, `.har.gz`, PCAP, PCAPNG, JSONL, Playwright `trace.zip`).
-- **Token Reduction**: `922,016 -> 4,557` tokens (**`99.51%` reduction**) including fused 1-turn evidence.
-- **Zero-Leak Vault**: **`0` raw secrets leaked** across all 28 scenarios.
-- **Binary Size**: **`867 KB`** stripped release binary (`< 1 MB`).
+## Deterministic 32-Target Benchmark Suite (`bench_suite.rs`, `v1.3.0`)
+- **Recall**: `32 / 32` (`100%`) across all 16 detectors (HAR, `.har.gz`, PCAP, PCAPNG, JSONL, Playwright `trace.zip`, Streamable HTTP MCP SSE, Anthropic/OpenAI SSE tool-call truncation).
+- **Token Reduction**: `1,054,749 -> 5,750` tokens (**`99.45%` reduction**) including fused 1-turn evidence.
+- **Zero-Leak Vault**: **`0` raw secrets leaked** across all 32 scenarios.
+- **Binary Size**: **`916 KB`** stripped release binary (`< 1 MB`).
+
+## `v1.3.0` Blind Subagent Dogfooding (MCP Streamable HTTP & LLM SSE)
+Two additional blind `self` subagents were evaluated end-to-end on synthetic multi-file Node.js bug-fix repositories with 80+ noisy flows and live Bearer tokens on the wire:
+
+| Task (`v1.3.0`) | Result | Tool Calls | Wire Secrets Leaked | Notes |
+|---|---|---|---|---|
+| **7. Streamable HTTP MCP `isError=true` (`X-Tenant-Id`)** | **PASS** | 6 | **0** (81/81 vaulted) | Single-shot `MCP_JSONRPC_FAULT` surfaced `query_database` + `TENANT_MISMATCH` |
+| **8. OpenAI SSE `finish_reason=length` Tool-Call Truncation** | **PASS** | 6 | **0** (81/81 vaulted) | Single-shot `SSE_STREAM_MID_FLIGHT_FAULT` surfaced truncated `tool_calls[].function.arguments` + `max_tokens` hint |

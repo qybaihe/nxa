@@ -1,8 +1,8 @@
-//! 15 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
+//! 16 Deterministic Causal Root-Cause Detectors + Compact Agent Formatter.
 
 use crate::model::{
-    Anomaly, AnomalyKind, Capture, CritiqueFocus, CritiqueReport, DnsRecord, FailureObservation,
-    Flow, FusedEvidence, PayloadFault, Severity, TransportFault,
+    Anomaly, AnomalyKind, Capture, CausalLink, CritiqueFocus, CritiqueReport, DnsRecord,
+    FailureObservation, Flow, FusedEvidence, PayloadFault, Severity, TransportFault,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -25,6 +25,9 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
     detect_content_type_body_mismatch(&capture.flows, &mut anomalies);
     detect_schema_validation_reject(&capture.flows, &mut anomalies);
     detect_redirect_loop_or_proto_mismatch(&capture.flows, &mut anomalies);
+    detect_mcp_jsonrpc_fault(&capture.flows, &mut anomalies);
+
+    let causal_chains = build_causal_links(&capture.flows);
 
     let total_anomalies = anomalies.len();
     anomalies.retain(|a| a.kind.matches_focus(focus));
@@ -92,6 +95,7 @@ pub fn critique(capture: &Capture, focus: CritiqueFocus) -> CritiqueReport {
         observations,
         anomalies,
         vault: capture.vault.clone(),
+        causal_chains,
         code_pointers: Vec::new(),
     }
 }
@@ -176,6 +180,13 @@ pub fn format_critique(report: &CritiqueReport) -> String {
             }
         }
         out.push_str(&format!("   Next: {}\n", a.fix_hint));
+    }
+
+    if !report.causal_chains.is_empty() {
+        out.push_str("\nCausal chains:\n");
+        for link in report.causal_chains.iter().take(5) {
+            out.push_str(&format!("  {} ({})\n", link.summary, link.reason));
+        }
     }
 
     crate::locator::format_code_pointers(&mut out, &report.code_pointers);
@@ -497,7 +508,7 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 continue;
             }
         }
-        if f.status == 200 && f.has_silent_fault() && !is_sse_flow(f) {
+        if f.status == 200 && f.has_silent_fault() && !is_sse_flow(f) && !has_mcp_jsonrpc_fault(f) {
             let snippet = f
                 .res_body_preview
                 .as_deref()
@@ -505,13 +516,38 @@ fn detect_silent_http200_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                 .chars()
                 .take(140)
                 .collect::<String>();
+            let relay_hint = f
+                .res_body_preview
+                .as_deref()
+                .and_then(|b| serde_json::from_str::<serde_json::Value>(b).ok())
+                .and_then(|v| {
+                    let err = v.get("error")?.as_object()?;
+                    let etype = err.get("type").and_then(|t| t.as_str());
+                    let emsg = err.get("message").and_then(|m| m.as_str());
+                    match (etype, emsg) {
+                        (Some(t), Some(m)) => Some(format!("{}: {}", t, truncate_inline(m, 96))),
+                        (Some(t), None) => Some(t.to_string()),
+                        (None, Some(m)) => Some(truncate_inline(m, 96)),
+                        (None, None) => None,
+                    }
+                });
+            let title = match &relay_hint {
+                Some(h) => format!(
+                    "Application/relay error in HTTP 200 ({} {}): {}",
+                    f.method, f.path, h
+                ),
+                None => format!(
+                    "Application error signal in HTTP 200 ({} {})",
+                    f.method, f.path
+                ),
+            };
             out.push(Anomaly {
                 fused_evidence: None,
                 kind: AnomalyKind::SilentHttp200Fault,
                 severity: Severity::Medium,
                 primary_flow_id: Some(f.id),
                 related_flow_ids: Vec::new(),
-                title: format!("Application error signal in HTTP 200 ({} {})", f.method, f.path),
+                title,
                 evidence: format!("Flow #{} returned 200 OK. Payload: {}", f.id, snippet),
                 fix_hint: "Check whether the rejection was expected by the test or API contract. If not, compare the submitted fields with the caller and response.".to_string(),
             });
@@ -726,14 +762,28 @@ fn is_sse_flow(f: &Flow) -> bool {
 // 9. SSE_STREAM_MID_FLIGHT_FAULT
 fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
     for f in flows {
-        if f.status != 200 || !is_sse_flow(f) {
+        if f.status != 200 || !is_sse_flow(f) || has_mcp_jsonrpc_fault(f) {
             continue;
         }
         let mut reason: Option<String> = None;
         if let Some(ref body) = f.res_body_preview {
             let mut has_event_error = false;
-            let mut has_data_error = false;
+            let mut data_error_detail: Option<String> = None;
             let mut has_unclosed_json = false;
+            let mut response_status_fault: Option<String> = None;
+
+            // Anthropic SSE tracking
+            let mut saw_anthropic_start = false;
+            let mut saw_anthropic_stop = false;
+            let mut anthropic_stop_reason: Option<String> = None;
+            let mut anthropic_tool_json = String::new();
+
+            // OpenAI Chat / Responses SSE tracking
+            let mut saw_openai_chunk = false;
+            let mut saw_done = false;
+            let mut openai_finish_reason: Option<String> = None;
+            let mut openai_tool_args: HashMap<usize, String> = HashMap::new();
+
             for raw_line in body.lines() {
                 let line = raw_line.trim();
                 let lower = line.to_ascii_lowercase();
@@ -741,20 +791,134 @@ fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                     let ev = lower.trim_start_matches("event:").trim();
                     if ev == "error" || ev.ends_with(".error") {
                         has_event_error = true;
+                    } else if ev == "response.failed" || ev == "response.incomplete" {
+                        response_status_fault =
+                            Some(format!("OpenAI Responses SSE emitted '{}'", ev));
+                    } else if ev == "message_start" || ev == "content_block_start" {
+                        saw_anthropic_start = true;
+                    } else if ev == "message_stop" {
+                        saw_anthropic_stop = true;
                     }
                 } else if lower.starts_with("data:") {
                     let payload = line[5..].trim();
-                    if payload.is_empty() || payload == "[DONE]" {
+                    if payload.is_empty() {
+                        continue;
+                    }
+                    if payload == "[DONE]" {
+                        saw_done = true;
                         continue;
                     }
                     if payload.starts_with('{') {
                         match serde_json::from_str::<serde_json::Value>(payload) {
                             Ok(val) => {
                                 if let Some(obj) = val.as_object() {
-                                    if obj.get("error").map(|e| !e.is_null()).unwrap_or(false)
-                                        || obj.get("type").and_then(|v| v.as_str()) == Some("error")
+                                    let ev_type =
+                                        obj.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                                    if matches!(
+                                        ev_type,
+                                        "message_start"
+                                            | "content_block_start"
+                                            | "content_block_delta"
+                                    ) {
+                                        saw_anthropic_start = true;
+                                    }
+                                    if ev_type == "message_stop" {
+                                        saw_anthropic_stop = true;
+                                    }
+                                    if ev_type == "content_block_delta" {
+                                        if let Some(delta) =
+                                            obj.get("delta").and_then(|d| d.as_object())
+                                        {
+                                            if delta.get("type").and_then(|t| t.as_str())
+                                                == Some("input_json_delta")
+                                            {
+                                                if let Some(pj) = delta
+                                                    .get("partial_json")
+                                                    .and_then(|p| p.as_str())
+                                                {
+                                                    anthropic_tool_json.push_str(pj);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if ev_type == "message_delta" {
+                                        if let Some(sr) = val
+                                            .pointer("/delta/stop_reason")
+                                            .and_then(|s| s.as_str())
+                                        {
+                                            anthropic_stop_reason = Some(sr.to_string());
+                                        }
+                                    }
+                                    if ev_type == "response.failed"
+                                        || ev_type == "response.incomplete"
                                     {
-                                        has_data_error = true;
+                                        let detail = val
+                                            .pointer("/response/error/message")
+                                            .or_else(|| {
+                                                val.pointer("/response/incomplete_details/reason")
+                                            })
+                                            .and_then(|v| v.as_str())
+                                            .map(|m| format!(" ({})", truncate_inline(m, 80)))
+                                            .unwrap_or_default();
+                                        response_status_fault = Some(format!(
+                                            "OpenAI Responses SSE emitted '{}'{}",
+                                            ev_type, detail
+                                        ));
+                                    }
+                                    if obj.get("object").and_then(|v| v.as_str())
+                                        == Some("chat.completion.chunk")
+                                    {
+                                        saw_openai_chunk = true;
+                                    }
+                                    if let Some(choices) =
+                                        obj.get("choices").and_then(|c| c.as_array())
+                                    {
+                                        for ch in choices {
+                                            if let Some(fr) =
+                                                ch.get("finish_reason").and_then(|v| v.as_str())
+                                            {
+                                                openai_finish_reason = Some(fr.to_string());
+                                            }
+                                            if let Some(tcs) = ch
+                                                .pointer("/delta/tool_calls")
+                                                .and_then(|v| v.as_array())
+                                            {
+                                                for tc in tcs {
+                                                    let idx = tc
+                                                        .get("index")
+                                                        .and_then(|i| i.as_u64())
+                                                        .unwrap_or(0)
+                                                        as usize;
+                                                    if let Some(args) = tc
+                                                        .pointer("/function/arguments")
+                                                        .and_then(|a| a.as_str())
+                                                    {
+                                                        openai_tool_args
+                                                            .entry(idx)
+                                                            .or_default()
+                                                            .push_str(args);
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if obj.get("error").map(|e| !e.is_null()).unwrap_or(false)
+                                        || ev_type == "error"
+                                    {
+                                        let etype = val
+                                            .pointer("/error/type")
+                                            .and_then(|v| v.as_str())
+                                            .unwrap_or("error");
+                                        let emsg = val
+                                            .pointer("/error/message")
+                                            .or_else(|| obj.get("error").filter(|e| e.is_string()))
+                                            .and_then(|v| v.as_str())
+                                            .map(|m| format!(": {}", truncate_inline(m, 80)))
+                                            .unwrap_or_default();
+                                        data_error_detail = Some(format!(
+                                            "SSE stream emitted mid-flight {} payload{}",
+                                            etype, emsg
+                                        ));
                                     }
                                 }
                             }
@@ -765,13 +929,48 @@ fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                     }
                 }
             }
-            if has_event_error {
+
+            let anthropic_truncated_tool = !anthropic_tool_json.is_empty()
+                && serde_json::from_str::<serde_json::Value>(&anthropic_tool_json).is_err()
+                && (anthropic_stop_reason.as_deref() == Some("max_tokens") || !saw_anthropic_stop);
+
+            let openai_truncated_tool = openai_tool_args.values().any(|args| {
+                !args.trim().is_empty() && serde_json::from_str::<serde_json::Value>(args).is_err()
+            }) && matches!(
+                openai_finish_reason.as_deref(),
+                Some("length") | Some("content_filter") | None
+            );
+
+            if let Some(detail) = data_error_detail {
+                reason = Some(detail);
+            } else if let Some(resp_fault) = response_status_fault {
+                reason = Some(resp_fault);
+            } else if anthropic_truncated_tool {
+                let sr = anthropic_stop_reason.as_deref().unwrap_or("abrupt_end");
+                reason = Some(format!(
+                    "Anthropic SSE truncated tool input_json_delta (stop_reason={}) into invalid/unclosed JSON",
+                    sr
+                ));
+            } else if openai_truncated_tool {
+                let fr = openai_finish_reason.as_deref().unwrap_or("abrupt_end");
+                reason = Some(format!(
+                    "OpenAI SSE truncated tool_calls[].function.arguments (finish_reason={}) into invalid/unclosed JSON",
+                    fr
+                ));
+            } else if has_event_error {
                 reason = Some("SSE stream emitted mid-flight 'event: error'".to_string());
-            } else if has_data_error {
-                reason = Some("SSE stream emitted JSON error payload in data chunk".to_string());
             } else if has_unclosed_json {
                 reason =
                     Some("SSE stream terminated with unclosed/malformed JSON chunk".to_string());
+            } else if saw_anthropic_start && !saw_anthropic_stop {
+                reason = Some(
+                    "Anthropic SSE stream terminated abruptly without 'message_stop'".to_string(),
+                );
+            } else if saw_openai_chunk && !saw_done && openai_finish_reason.is_none() {
+                reason = Some(
+                    "OpenAI SSE stream terminated abruptly without '[DONE]' or finish_reason"
+                        .to_string(),
+                );
             }
         }
         if reason.is_none() && (f.payload_fault.is_some() || f.transport_fault.is_some()) {
@@ -790,7 +989,7 @@ fn detect_sse_stream_mid_flight_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
                     f.method, f.path
                 ),
                 evidence: format!("Flow #{} ({} {} -> 200 text/event-stream): {}.", f.id, f.method, f.path, why),
-                fix_hint: "Parse SSE event/data frames for mid-stream errors and truncated JSON chunks; implement resumable stream retry with Last-Event-ID.".to_string(),
+                fix_hint: "Parse SSE event/data frames for mid-stream errors, max_tokens/length tool-call JSON truncation, and missing [DONE]/message_stop; increase max_tokens or implement resumable retry.".to_string(),
             });
         }
     }
@@ -1518,4 +1717,279 @@ fn truncate_inline(s: &str, max_chars: usize) -> String {
         out.push_str("...");
         out
     }
+}
+
+struct McpJsonrpcFaultInfo {
+    method_label: String,
+    detail: String,
+    transport_label: &'static str,
+}
+
+fn extract_jsonrpc_req_label(f: &Flow) -> String {
+    let Some(body) = f.req_body_preview.as_deref() else {
+        return "jsonrpc".to_string();
+    };
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(body) else {
+        return "jsonrpc".to_string();
+    };
+    if let Some(arr) = val.as_array() {
+        return format!("batch({})", arr.len());
+    }
+    let method = val.get("method").and_then(|v| v.as_str());
+    let tool = val.pointer("/params/name").and_then(|v| v.as_str());
+    match (method, tool) {
+        (Some("tools/call"), Some(t)) => format!("tools/call '{}'", truncate_inline(t, 48)),
+        (Some(m), _) => format!("'{}'", truncate_inline(m, 48)),
+        _ => "jsonrpc".to_string(),
+    }
+}
+
+fn inspect_jsonrpc_value(val: &serde_json::Value) -> Option<String> {
+    if let Some(arr) = val.as_array() {
+        let total = arr.len();
+        let mut failed = 0usize;
+        let mut first_detail: Option<String> = None;
+        for item in arr {
+            if let Some(d) = inspect_jsonrpc_object(item) {
+                failed += 1;
+                if first_detail.is_none() {
+                    first_detail = Some(d);
+                }
+            }
+        }
+        if failed > 0 {
+            return Some(format!(
+                "JSON-RPC batch {}/{} failed ({})",
+                failed,
+                total,
+                first_detail.unwrap_or_default()
+            ));
+        }
+        return None;
+    }
+    inspect_jsonrpc_object(val)
+}
+
+fn inspect_jsonrpc_object(val: &serde_json::Value) -> Option<String> {
+    let obj = val.as_object()?;
+    if obj.get("jsonrpc").and_then(|v| v.as_str()) != Some("2.0") {
+        return None;
+    }
+    if let Some(err) = obj.get("error").and_then(|e| e.as_object()) {
+        let code = err
+            .get("code")
+            .map(|c| c.to_string())
+            .unwrap_or_else(|| "unknown".to_string());
+        let msg = err
+            .get("message")
+            .and_then(|m| m.as_str())
+            .map(|m| truncate_inline(m, 96))
+            .unwrap_or_else(|| "JSON-RPC error".to_string());
+        return Some(format!("JSON-RPC error code {}: {}", code, msg));
+    }
+    if val.pointer("/result/isError").and_then(|v| v.as_bool()) == Some(true) {
+        let msg = val
+            .pointer("/result/content/0/text")
+            .and_then(|v| v.as_str())
+            .map(|m| truncate_inline(m, 96))
+            .unwrap_or_else(|| "result.isError=true".to_string());
+        return Some(format!("MCP tool returned isError=true: {}", msg));
+    }
+    None
+}
+
+fn analyze_mcp_jsonrpc_fault(f: &Flow) -> Option<McpJsonrpcFaultInfo> {
+    if f.status != 200 {
+        return None;
+    }
+    let body = f.res_body_preview.as_deref()?;
+    let method_label = extract_jsonrpc_req_label(f);
+
+    if is_sse_flow(f) {
+        for raw_line in body.lines() {
+            let line = raw_line.trim();
+            let Some(rest) = line
+                .strip_prefix("data:")
+                .or_else(|| line.strip_prefix("DATA:"))
+            else {
+                continue;
+            };
+            let payload = rest.trim();
+            if !(payload.starts_with('{') || payload.starts_with('[')) {
+                continue;
+            }
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(payload) {
+                if let Some(detail) = inspect_jsonrpc_value(&val) {
+                    return Some(McpJsonrpcFaultInfo {
+                        method_label,
+                        detail,
+                        transport_label: "Streamable HTTP SSE",
+                    });
+                }
+            }
+        }
+        return None;
+    }
+
+    let val = serde_json::from_str::<serde_json::Value>(body).ok()?;
+    let detail = inspect_jsonrpc_value(&val)?;
+    Some(McpJsonrpcFaultInfo {
+        method_label,
+        detail,
+        transport_label: "application/json",
+    })
+}
+
+fn has_mcp_jsonrpc_fault(f: &Flow) -> bool {
+    analyze_mcp_jsonrpc_fault(f).is_some()
+}
+
+// 16. MCP_JSONRPC_FAULT
+fn detect_mcp_jsonrpc_fault(flows: &[Flow], out: &mut Vec<Anomaly>) {
+    for f in flows {
+        let Some(info) = analyze_mcp_jsonrpc_fault(f) else {
+            continue;
+        };
+        out.push(Anomaly {
+            fused_evidence: None,
+            kind: AnomalyKind::McpJsonrpcFault,
+            severity: Severity::High,
+            primary_flow_id: Some(f.id),
+            related_flow_ids: Vec::new(),
+            title: format!(
+                "MCP / JSON-RPC 2.0 fault in {} on {} {}",
+                info.method_label, f.method, f.path
+            ),
+            evidence: format!(
+                "Flow #{} ({} {} -> 200 {}): {}.",
+                f.id, f.method, f.path, info.transport_label, info.detail
+            ),
+            fix_hint: "Inspect the JSON-RPC 2.0 error code or MCP tool result.isError payload instead of trusting HTTP 200 status; verify method/tool schema and session state.".to_string(),
+        });
+    }
+}
+
+fn token_base_id(tok: &str) -> &str {
+    tok.split_whitespace().next().unwrap_or(tok)
+}
+
+fn cookie_names_from_set_cookie(f: &Flow) -> Vec<String> {
+    f.res_headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case("set-cookie"))
+        .filter_map(|h| h.value.split('=').next())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn cookie_names_from_cookie(f: &Flow) -> Vec<String> {
+    f.req_headers
+        .iter()
+        .filter(|h| h.name.eq_ignore_ascii_case("cookie"))
+        .flat_map(|h| h.value.split(';'))
+        .filter_map(|part| part.split('=').next())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+/// Build cross-flow upstream -> downstream causal links across a capture.
+pub fn build_causal_links(flows: &[Flow]) -> Vec<CausalLink> {
+    let mut links = Vec::new();
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+
+    for (i, up) in flows.iter().enumerate() {
+        let up_res_tokens: HashSet<&str> = up.res_tokens.iter().map(|t| token_base_id(t)).collect();
+        let up_set_cookies = cookie_names_from_set_cookie(up);
+        let up_req_id = up
+            .req_header("x-request-id")
+            .or_else(|| up.res_header("x-request-id"))
+            .or_else(|| up.req_header("traceparent"));
+        let up_location = matches!(up.status, 301 | 302 | 303 | 307 | 308)
+            .then(|| up.res_header("location"))
+            .flatten();
+
+        for down in &flows[i + 1..] {
+            if seen.contains(&(up.id, down.id)) {
+                continue;
+            }
+            let dt = down.started_ms - up.started_ms;
+            if dt < -1.0 || dt > 15_000.0 {
+                continue;
+            }
+
+            let mut reasons: Vec<String> = Vec::new();
+
+            // 1. Vault token handoff (res_tokens -> req_tokens)
+            for dt_tok in &down.req_tokens {
+                let base = token_base_id(dt_tok);
+                if up_res_tokens.contains(base) {
+                    reasons.push(format!("shared {}", base));
+                    break;
+                }
+            }
+
+            // 2. Set-Cookie -> Cookie handoff
+            if !up_set_cookies.is_empty() && up.host == down.host {
+                let down_cookies = cookie_names_from_cookie(down);
+                if let Some(cname) = up_set_cookies.iter().find(|c| down_cookies.contains(c)) {
+                    reasons.push(format!("Set-Cookie '{}' -> Cookie", cname));
+                }
+            }
+
+            // 3. 30x redirect hop
+            if let Some(loc) = up_location {
+                let loc_path = loc
+                    .split("://")
+                    .nth(1)
+                    .and_then(|rest| rest.find('/').map(|idx| &rest[idx..]))
+                    .unwrap_or(loc);
+                let loc_path_no_q = loc_path.split('?').next().unwrap_or(loc_path);
+                if !loc_path_no_q.is_empty() && down.path == loc_path_no_q {
+                    reasons.push(format!("{} redirect", up.status));
+                }
+            }
+
+            // 4. OAuth/session issuance -> downstream auth/tenant rejection
+            if reasons.is_empty()
+                && is_auth_endpoint(&up.path)
+                && (200..300).contains(&up.status)
+                && up.host == down.host
+                && (matches!(down.status, 401 | 403) || down.has_silent_fault())
+            {
+                reasons.push(format!("auth issuance -> {}", down.status));
+            }
+
+            // 5. x-request-id / traceparent correlation
+            if let Some(rid) = up_req_id {
+                let down_rid = down
+                    .req_header("x-request-id")
+                    .or_else(|| down.res_header("x-request-id"))
+                    .or_else(|| down.req_header("traceparent"));
+                if down_rid == Some(rid) && (up.is_failed() || down.is_failed()) {
+                    reasons.push(format!(
+                        "shared trace/request-id '{}'",
+                        truncate_inline(rid, 24)
+                    ));
+                }
+            }
+
+            if !reasons.is_empty() && (up.is_failed() || down.is_failed() || up_location.is_some())
+            {
+                seen.insert((up.id, down.id));
+                links.push(CausalLink {
+                    upstream_flow_id: up.id,
+                    downstream_flow_id: down.id,
+                    reason: reasons.join("; "),
+                    summary: format!(
+                        "@f{} {} {} -> @f{} {} {}",
+                        up.id, up.method, up.path, down.id, down.method, down.path
+                    ),
+                });
+            }
+        }
+    }
+
+    links
 }

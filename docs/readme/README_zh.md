@@ -8,7 +8,7 @@
 
 在本地分析 HAR、Playwright Trace 和网络抓包，从响应正文定位 API 异常。
 
-[![Release v1.2.1](../assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.2.1) [![Engine: Pure Rust](../assets/badge-engine.svg)](#分析自己的抓包) [![Agents: MCP](../assets/badge-agents.svg)](#agent-与-mcp-一键配置) [![License: MIT](../assets/badge-license.svg)](../../LICENSE)
+[![Release v1.3.0](../assets/badge-release.svg)](https://github.com/qybaihe/nxa/releases/tag/v1.3.0) [![Engine: Pure Rust](../assets/badge-engine.svg)](#分析自己的抓包) [![Agents: MCP](../assets/badge-agents.svg)](#agent-与-mcp-一键配置) [![License: MIT](../assets/badge-license.svg)](../../LICENSE)
 
 **[官方网站](https://qybaihe.github.io/nxa/) · [在线试用](https://qybaihe.github.io/nxa/#playground)**
 
@@ -34,11 +34,23 @@ nxa inspect @f2 docs/checkout.har
 
 ### 安装
 
-从 [Releases](https://github.com/qybaihe/nxa/releases) 下载适合当前平台的压缩包，把解压得到的 `nxa` 放入 `PATH` 中的目录。也可以用稳定版 Rust 和 Cargo 在仓库根目录安装：
+**一行命令安装**（从 GitHub Releases 下载并强制校验 SHA-256）：
+
+```sh
+# macOS / Linux
+curl -fsSL https://qybaihe.github.io/nxa/install.sh | sh
+
+# Windows (PowerShell)
+irm https://qybaihe.github.io/nxa/install.ps1 | iex
+```
+
+也可以从 [Releases](https://github.com/qybaihe/nxa/releases) 手动下载压缩包，或用稳定版 Rust 和 Cargo 在仓库根目录源码安装：
 
 ```sh
 cargo install --locked --path crates/nxa-cli
 ```
+
+> **`v1.3.0` 新增能力**：支持 `MCP_JSONRPC_FAULT`（识别 JSON-RPC 2.0 错误、批处理部分失败及 Streamable HTTP MCP `isError=true`）、深度 LLM SSE 流式诊断（Anthropic `max_tokens` / OpenAI `finish_reason=length` 截断工具调用 JSON 及异常断流），以及跨请求因果链关联（`@f1 -> @f4`）。当前 32 项合成基准测试召回率 `32/32`，token 压缩 `99.45%`，`0` 原始凭据泄露。
 
 ### 分析自己的抓包
 

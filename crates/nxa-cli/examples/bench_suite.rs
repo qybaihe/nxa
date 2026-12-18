@@ -962,6 +962,144 @@ fn build_scenarios() -> Vec<Scenario> {
         });
     }
 
+    // 29. MCP_JSONRPC_FAULT (Streamable HTTP SSE tools/call isError=true)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 900),
+            "time": 42.0,
+            "request": {
+                "method": "POST",
+                "url": "https://mcp.example.test/mcp",
+                "headers": [
+                    {"name": "Authorization", "value": format!("Bearer {valid_jwt}")},
+                    {"name": "X-Tenant-Id", "value": "acme-prod"}
+                ],
+                "postData": {"text": r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"query_database","arguments":{"sql":"SELECT * FROM invoices"}}}"#}
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "text/event-stream"}],
+                "content": {
+                    "size": 160,
+                    "text": "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":7,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"relation invoices does not exist\"}]}}\n\n"
+                },
+                "bodySize": 160
+            },
+            "timings": {"wait": 42}
+        }));
+        scenarios.push(Scenario {
+            name: "29_mcp_streamable_sse_is_error",
+            format: "HAR",
+            expected: AnomalyKind::McpJsonrpcFault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 30. MCP_JSONRPC_FAULT (JSON-RPC 2.0 batch partial error)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 920),
+            "time": 28.0,
+            "request": {
+                "method": "POST",
+                "url": "https://mcp.example.test/rpc",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}],
+                "postData": {"text": r#"[{"jsonrpc":"2.0","id":1,"method":"ping"},{"jsonrpc":"2.0","id":2,"method":"billing.charge"}]"#}
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "application/json"}],
+                "content": {
+                    "size": 140,
+                    "text": r#"[{"jsonrpc":"2.0","id":1,"result":"pong"},{"jsonrpc":"2.0","id":2,"error":{"code":-32001,"message":"Insufficient quota"}}]"#
+                },
+                "bodySize": 140
+            },
+            "timings": {"wait": 28}
+        }));
+        scenarios.push(Scenario {
+            name: "30_jsonrpc_batch_partial_error",
+            format: "HAR",
+            expected: AnomalyKind::McpJsonrpcFault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 31. SSE_STREAM_MID_FLIGHT_FAULT (Anthropic max_tokens truncating input_json_delta)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        let sse = concat!(
+            "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\"}}\n\n",
+            "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"sql\\\":\\\"SELECT * FROM orders\"}}\n\n",
+            "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"}}\n\n",
+            "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+        );
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 940),
+            "time": 115.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.anthropic.com/v1/messages",
+                "headers": [{"name": "X-Api-Key", "value": api_key}]
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "text/event-stream"}],
+                "content": {"size": sse.len(), "text": sse},
+                "bodySize": sse.len()
+            },
+            "timings": {"wait": 115}
+        }));
+        scenarios.push(Scenario {
+            name: "31_anthropic_max_tokens_tool_trunc",
+            format: "HAR",
+            expected: AnomalyKind::SseStreamMidFlightFault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
+    // 32. SSE_STREAM_MID_FLIGHT_FAULT (OpenAI finish_reason=length truncating tool_calls arguments)
+    {
+        let mut entries = noisy_har_entries(160, base_sec, &valid_jwt, api_key);
+        let sse = concat!(
+            "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"name\":\"create_pr\",\"arguments\":\"{\\\"title\\\":\\\"Fix bug\"}}]},\"finish_reason\":null}]}\n\n",
+            "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"length\"}]}\n\n",
+            "data: [DONE]\n\n"
+        );
+        entries.push(json!({
+            "startedDateTime": format_ts(base_sec, 960),
+            "time": 130.0,
+            "request": {
+                "method": "POST",
+                "url": "https://api.openai.com/v1/chat/completions",
+                "headers": [{"name": "Authorization", "value": format!("Bearer {valid_jwt}")}]
+            },
+            "response": {
+                "status": 200,
+                "statusText": "OK",
+                "headers": [{"name": "Content-Type", "value": "text/event-stream"}],
+                "content": {"size": sse.len(), "text": sse},
+                "bodySize": sse.len()
+            },
+            "timings": {"wait": 130}
+        }));
+        scenarios.push(Scenario {
+            name: "32_openai_length_tool_trunc",
+            format: "HAR",
+            expected: AnomalyKind::SseStreamMidFlightFault,
+            bytes: wrap_har(entries),
+            planted_secrets: vec![valid_jwt.clone(), api_key.into()],
+        });
+    }
+
     scenarios
 }
 
